@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+swift build --product UpgradeProbe
+probe="$(swift build --show-bin-path)/UpgradeProbe"
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+cd "$root"
+export UPGRADE_TEST_ROOT="$PWD"
+mkdir baseline
+(cd baseline && "$probe" seed)
+test -s baseline/Notes.store
+for trial in damaged direct
+do
+    cp -R baseline "$trial"
+done
+(cd damaged && "$probe" damage)
+if (cd damaged && "$probe" check) > failure.txt 2>&1; then
+    echo "The validator accepted a lost relationship" >&2
+    exit 1
+fi
+grep -Fx 'FAIL: note 42 lost its folder' failure.txt
+echo "Control detected the intended defect."
+(cd direct && "$probe" check)
+(cd direct && "$probe" check)
+echo "Passed migration and cold reopen."

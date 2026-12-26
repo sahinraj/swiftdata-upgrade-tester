@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Owner only. Run from the trusted base checkout after reviewing this exact diff."""
+import argparse
+import json
+import re
+import subprocess
+import sys
+
+REPO = "sahinraj/swiftdata-upgrade-tester"
+OWNER = "sahinraj"
+
+
+def api(path, *args):
+    result = subprocess.check_output(["gh", "api", path, *args])
+    return json.loads(result)
+
+
+def require(condition, reason):
+    if not condition:
+        sys.exit(reason)
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("number", type=int)
+parser.add_argument("reviewed_sha")
+parser.add_argument("base_sha")
+parser.add_argument("--land", action="store_true", help="attest and squash after checks")
+args = parser.parse_args()
+require(api("user")["login"] == OWNER, "Use the maintainer identity")
+root = "repos/" + REPO
+path = f"{root}/pulls/{args.number}"
+pr = api(path)
+require(pr["state"] == "open" and not pr["draft"], "PR must be ready for review")
+require(pr["base"]["ref"] == "main", "Wrong target")
+head = args.reviewed_sha
+require(re.fullmatch("[0-9a-f]{40}", head) and head == pr["head"]["sha"], "Head changed")
+require(pr["base"]["sha"] == args.base_sha, "Base changed, review again")
+require(api(f"{root}/compare/{args.base_sha}...{head}")["status"] == "ahead",
+        "Update branch and review again")
+runs = api(f"{root}/actions/workflows/verify.yml/runs?event=pull_request&head_sha={head}")
+matching = [run for run in runs["workflow_runs"]
+            if run["head_repository"] and pr["head"]["repo"]
+            and run["head_repository"]["id"] == pr["head"]["repo"]["id"]]
+require(matching, "No matching PR workflow run")
+run = max(matching, key=lambda item: item["id"])
+require(run["conclusion"] == "success", "Latest workflow did not pass")
+jobs = api(run["jobs_url"].replace("https://api.github.com/", ""))["jobs"]
+for name in ["Repository hygiene", "SwiftData upgrade"]:
+    require([j["conclusion"] for j in jobs if j["name"] == name] == ["success"],
+            f"Missing or unsuccessful job: {name}")
+print("Verified CI:", run["html_url"])
+if not args.land:
+    sys.exit(0)
+fresh = api(path)
+require(fresh["head"]["sha"] == head and fresh["base"]["sha"] == args.base_sha,
+        "Review expired")
+api(f"{root}/statuses/{head}", "-f", "state=success", "-f", "context=maintainer/validated",
+    "-f", f"target_url={pr['html_url']}", "-f", "description=Owner validated the reviewed revision")
+result = api(path + "/merge", "-X", "PUT", "-f", "merge_method=squash", "-f", f"sha={head}")
+require(result["merged"], result.get("message", "Merge rejected"))
+print(result["sha"])

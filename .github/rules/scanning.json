@@ -1,0 +1,10 @@
+{
+  "name": "CodeQL review on main",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
+  "rules": [{"type": "code_scanning", "parameters": {"code_scanning_tools": [
+    {"tool": "CodeQL", "alerts_threshold": "errors", "security_alerts_threshold": "medium_or_higher"}
+  ]}}]
+}
