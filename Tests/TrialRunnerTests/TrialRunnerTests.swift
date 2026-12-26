@@ -229,6 +229,22 @@ private struct MigrationFailure: Error, Equatable {}
         try scratch.expectCleanAndIntact()
     }
 
+    @Test func linkedPathToTheFixtureDoesNotHideContainment() async throws {
+        let scratch = try Scratch()
+        let link = scratch.root.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: scratch.root)
+        let runner = TrialRunner(fixture: link.appendingPathComponent("baseline"), manifest: scratch.sealed.data,
+                                 trustedDigest: scratch.sealed.digest, workspaceRoot: scratch.fixture)
+        let error = await #expect(throws: TrialError.self) {
+            try await runner.run { _ in Issue.record("migration ran inside the fixture") }
+        }
+        guard case .destinationInsideFixture = error else {
+            Issue.record("unexpected error: \(String(describing: error))")
+            return
+        }
+        try scratch.expectCleanAndIntact()
+    }
+
     /// The runner cannot stop a migration from reaching outside its copy, but it must not report success.
     @Test func damageToTheOriginalReplacesTheResult() async throws {
         let scratch = try Scratch()
