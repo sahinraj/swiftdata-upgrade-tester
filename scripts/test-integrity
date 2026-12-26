@@ -1,0 +1,19 @@
+#!/bin/bash
+# Mutation test: alter a disposable sidecar and require the baseline guard to detect it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+guard="$PWD/scripts/check-baseline"
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+cd "$root"
+mkdir original baseline
+echo synthetic > original/Notes.store-wal
+cp original/Notes.store-wal baseline/
+"$guard"
+echo changed > baseline/Notes.store-wal
+if "$guard" > result.txt 2>&1; then
+    echo "Modified fixture passed validation" >&2
+    exit 1
+fi
+grep -Fx 'Baseline content changed' result.txt
+echo "Baseline guard caught the synthetic sidecar mutation."

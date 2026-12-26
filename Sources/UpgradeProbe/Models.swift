@@ -1,7 +1,7 @@
 import SwiftData
 
 enum V1: VersionedSchema {
-    static let versionIdentifier = Schema.Version(1, 0, 0)
+    static var versionIdentifier: Schema.Version { .init(1, 0, 0) }
     static var models: [any PersistentModel.Type] { [Folder.self, Note.self] }
 
     @Model final class Folder {
@@ -23,7 +23,7 @@ enum V1: VersionedSchema {
 }
 
 enum V2: VersionedSchema {
-    static let versionIdentifier = Schema.Version(2, 0, 0)
+    static var versionIdentifier: Schema.Version { .init(2, 0, 0) }
     static var models: [any PersistentModel.Type] { [Folder.self, Note.self] }
 
     @Model final class Folder {
