@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+test -d original
+test -d baseline
+if ! diff -qr original baseline > /dev/null; then
+    echo "Baseline content changed" >&2
+    exit 1
+fi

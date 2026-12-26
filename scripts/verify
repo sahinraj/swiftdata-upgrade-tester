@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+guard="$PWD/scripts/check-baseline"
+scripts/test-integrity
 swift build --product UpgradeProbe
 probe="$(swift build --show-bin-path)/UpgradeProbe"
 root=$(mktemp -d)
@@ -10,6 +12,7 @@ export UPGRADE_TEST_ROOT="$PWD"
 mkdir baseline
 (cd baseline && "$probe" seed)
 test -s baseline/Notes.store
+cp -R baseline original
 for trial in damaged direct
 do
     cp -R baseline "$trial"
@@ -23,4 +26,5 @@ grep -Fx 'FAIL: note 42 lost its folder' failure.txt
 echo "Control detected the intended defect."
 (cd direct && "$probe" check)
 (cd direct && "$probe" check)
-echo "Passed migration and cold reopen."
+"$guard"
+echo "Passed migration, cold reopen and baseline comparison."
