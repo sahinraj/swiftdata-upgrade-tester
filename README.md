@@ -22,6 +22,6 @@ Use only the supplied synthetic demo. Release-build capture, custom adapters, sk
 versions, simulator upgrade paths and larger test matrices are planned work. This preview
 uses a macOS Swift package with CloudKit disabled.
 
-[Engineering plan](docs/PLAN.md) · [Developer instructions](AGENTS.md) · [Security](SECURITY.md)
+[Project website](https://sahinraj.github.io/swiftdata-upgrade-tester/) · [Engineering plan](docs/PLAN.md) · [Developer instructions](AGENTS.md) · [Security](SECURITY.md)
 
-Maintained by Sahin Nisar Raj. MIT licensed.
+Maintained by [Sahin Nisar Raj](https://sahinraj.com). MIT licensed.
