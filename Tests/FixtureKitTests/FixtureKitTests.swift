@@ -1,0 +1,370 @@
+import Foundation
+import Testing
+@testable import FixtureKit
+
+private let shell = URL(fileURLWithPath: "/bin/sh")
+private let digest = String(repeating: "a", count: 64)
+
+/// Writes a main store, a sidecar and an external payload, then exits.
+private let writeStore = """
+printf main > Notes.store
+printf wal > Notes.store-wal
+mkdir -p .Notes_SUPPORT/_EXTERNAL_DATA
+printf blob > .Notes_SUPPORT/_EXTERNAL_DATA/payload
+"""
+
+private func description(store: String = "Notes.store") -> FixtureDescription {
+    FixtureDescription(
+        fixtureID: "notes-1.0-macos-small-r1", origin: "synthetic", schemaVersion: "1.0.0",
+        writer: .init(tag: "v1.0.0", commit: String(repeating: "b", count: 40),
+                      build: "1", xcode: "16F6", os: "24G84"),
+        dataset: .init(id: "small", revision: 1, seed: 42),
+        store: store, expectedSnapshotDigest: digest)
+}
+
+/// A unique temporary root holding an empty `data` directory. Removed when the test ends.
+private final class Scratch {
+    let root: URL
+    var data: URL { root.appendingPathComponent("data") }
+
+    init() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("FixtureKit-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("data"),
+                                                withIntermediateDirectories: true)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: root) }
+
+    func file(_ path: String) -> URL { data.appendingPathComponent(path) }
+
+    func seal(_ script: String = writeStore, as description: FixtureDescription = description(),
+              limits: FixtureLimits = .init()) throws -> SealedFixture {
+        let writer = try Fixture.runWriter(shell, arguments: ["-c", script], in: data, timeout: 20)
+        return try Fixture.seal(writer, as: description, limits: limits)
+    }
+
+    @discardableResult
+    func verify(_ sealed: SealedFixture, limits: FixtureLimits = .init()) throws -> FixtureManifest {
+        try Fixture.verify(data, manifest: sealed.data, trustedDigest: sealed.digest, limits: limits)
+    }
+
+    /// Verifies an edited manifest whose digest is trusted, so only its content can be at fault.
+    func verify(editing sealed: SealedFixture, _ edit: (inout FixtureManifest) -> Void) throws {
+        var manifest = sealed.manifest
+        edit(&manifest)
+        let data = try manifest.canonicalData()
+        try Fixture.verify(self.data, manifest: data, trustedDigest: Fixture.sha256(data))
+    }
+}
+
+@Suite struct CaptureTests {
+    @Test func cleanFixtureSealsAndVerifiesRepeatedly() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        #expect(sealed.manifest.files.map(\.path) == [
+            ".Notes_SUPPORT/_EXTERNAL_DATA/payload", "Notes.store", "Notes.store-wal"
+        ])
+        #expect(sealed.manifest.files[1] == .init(
+            path: "Notes.store", bytes: 4,
+            sha256: "0d6e4079e36703ebd37c00722f5891d28b0e2811dc114b129215123adcce3605"))
+        #expect(try scratch.verify(sealed) == sealed.manifest)
+        #expect(try scratch.verify(sealed) == sealed.manifest)
+    }
+
+    @Test func sameContentSealsToSameDigest() throws {
+        #expect(try Scratch().seal().digest == Scratch().seal().digest)
+    }
+
+    @Test func fixtureWithoutSidecarIsValid() throws {
+        let scratch = try Scratch()
+        try scratch.verify(scratch.seal("printf main > Notes.store"))
+    }
+
+    @Test func failedWriterIsRejected() throws {
+        let scratch = try Scratch()
+        #expect(throws: FixtureError.writerFailed(status: 3)) { try scratch.seal(writeStore + "\nexit 3") }
+    }
+
+    @Test func unfinishedWriterIsStoppedAndRejected() throws {
+        let scratch = try Scratch()
+        #expect(throws: FixtureError.writerTimedOut) {
+            try Fixture.runWriter(shell, arguments: ["-c", "printf main > Notes.store; exec sleep 30"],
+                                  in: scratch.data, timeout: 0.5)
+        }
+    }
+
+    /// The launched writer exits, but another process still has the store open in WAL mode.
+    @Test func unclosedWriterIsRejected() throws {
+        let scratch = try Scratch()
+        let writer = try Fixture.runWriter(shell, arguments: ["-c", ":"], in: scratch.data, timeout: 20)
+
+        let holder = Process()
+        let input = Pipe(), output = Pipe()
+        holder.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        holder.arguments = [scratch.file("Notes.store").path]
+        holder.standardInput = input
+        holder.standardOutput = output
+        try holder.run()
+        defer { holder.terminate() }
+        input.fileHandleForWriting.write(Data("""
+        PRAGMA journal_mode=WAL;
+        CREATE TABLE demo(id INTEGER);
+        INSERT INTO demo VALUES (42);
+        SELECT 'ready';
+
+        """.utf8))
+        var seen = Data()
+        while !String(decoding: seen, as: UTF8.self).contains("ready") {
+            let chunk = output.fileHandleForReading.availableData
+            try #require(!chunk.isEmpty, "sqlite3 exited before the store was ready")
+            seen.append(chunk)
+        }
+
+        #expect(throws: FixtureError.writerStillOpen("Notes.store")) {
+            try Fixture.seal(writer, as: description())
+        }
+        try input.fileHandleForWriting.close()
+        holder.waitUntilExit()
+        try scratch.verify(Fixture.seal(writer, as: description()))
+    }
+
+    @Test func writerMustStartFromAnEmptyDirectory() throws {
+        let scratch = try Scratch()
+        try Data("old".utf8).write(to: scratch.file("Notes.store"))
+        #expect(throws: FixtureError.directoryNotEmpty) { try scratch.seal() }
+        #expect(try Data(contentsOf: scratch.file("Notes.store")) == Data("old".utf8))
+    }
+
+    @Test func declaredStoreMustExist() throws {
+        let scratch = try Scratch()
+        #expect(throws: FixtureError.invalidField("store")) {
+            try scratch.seal(as: description(store: "Other.store"))
+        }
+    }
+
+    @Test func manifestIsPublishedOnceAndOutsideTheFixture() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        let destination = scratch.root.appendingPathComponent("manifest.json")
+        try sealed.writeManifest(to: destination)
+        #expect(try Data(contentsOf: destination) == sealed.data)
+        #expect(throws: FixtureError.manifestExists) { try sealed.writeManifest(to: destination) }
+
+        #expect(throws: FixtureError.manifestInsideFixture) {
+            try sealed.writeManifest(to: scratch.file("manifest.json"))
+        }
+        let alias = scratch.root.appendingPathComponent("alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: scratch.file(".Notes_SUPPORT"))
+        #expect(throws: FixtureError.manifestInsideFixture) {
+            try sealed.writeManifest(to: alias.appendingPathComponent("manifest.json"))
+        }
+        try scratch.verify(sealed)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: scratch.root.path).sorted()
+                == ["alias", "data", "manifest.json"])
+    }
+}
+
+@Suite struct InventoryTests {
+    @Test func missingSidecarIsRejected() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        try FileManager.default.removeItem(at: scratch.file("Notes.store-wal"))
+        #expect(throws: FixtureError.inventoryMismatch([.missing("Notes.store-wal")])) { try scratch.verify(sealed) }
+    }
+
+    @Test func missingExternalPayloadIsRejected() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        try FileManager.default.removeItem(at: scratch.file(".Notes_SUPPORT"))
+        #expect(throws: FixtureError.inventoryMismatch([.missing(".Notes_SUPPORT/_EXTERNAL_DATA/payload")])) {
+            try scratch.verify(sealed)
+        }
+    }
+
+    @Test(arguments: ["WAL", "longer"])
+    func changedContentIsRejected(replacement: String) throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        try Data(replacement.utf8).write(to: scratch.file("Notes.store-wal"))
+        #expect(throws: FixtureError.inventoryMismatch([.changed("Notes.store-wal")])) { try scratch.verify(sealed) }
+    }
+
+    @Test func unexpectedFileIsRejected() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        try Data().write(to: scratch.file("Notes.store-shm"))
+        #expect(throws: FixtureError.inventoryMismatch([.unexpected("Notes.store-shm")])) {
+            try scratch.verify(sealed)
+        }
+    }
+
+    @Test func everyDifferenceIsReportedInPathOrder() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        try Data("MAIN".utf8).write(to: scratch.file("Notes.store"))
+        try FileManager.default.removeItem(at: scratch.file("Notes.store-wal"))
+        try Data().write(to: scratch.file("Extra"))
+        #expect(throws: FixtureError.inventoryMismatch([
+            .unexpected("Extra"), .changed("Notes.store"), .missing("Notes.store-wal")
+        ])) { try scratch.verify(sealed) }
+    }
+
+    /// The link target has identical bytes, so only the link check can catch it.
+    @Test func symlinkIsRejected() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        let outside = scratch.root.appendingPathComponent("outside")
+        try FileManager.default.moveItem(at: scratch.file("Notes.store-wal"), to: outside)
+        try FileManager.default.createSymbolicLink(at: scratch.file("Notes.store-wal"), withDestinationURL: outside)
+        #expect(throws: FixtureError.linkedEntry("Notes.store-wal")) { try scratch.verify(sealed) }
+    }
+
+    @Test func symlinkedDirectoryIsRejected() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        let outside = scratch.root.appendingPathComponent("outside")
+        try FileManager.default.moveItem(at: scratch.file(".Notes_SUPPORT"), to: outside)
+        try FileManager.default.createSymbolicLink(at: scratch.file(".Notes_SUPPORT"), withDestinationURL: outside)
+        #expect(throws: FixtureError.linkedEntry(".Notes_SUPPORT")) { try scratch.verify(sealed) }
+    }
+
+    @Test func symlinkedRootIsRejected() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        let alias = scratch.root.appendingPathComponent("alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: scratch.data)
+        #expect(throws: FixtureError.linkedEntry(".")) {
+            try Fixture.verify(alias, manifest: sealed.data, trustedDigest: sealed.digest)
+        }
+    }
+
+    @Test func hardLinkIsRejected() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        try FileManager.default.linkItem(at: scratch.file("Notes.store"),
+                                         to: scratch.root.appendingPathComponent("outside"))
+        #expect(throws: FixtureError.linkedEntry("Notes.store")) { try scratch.verify(sealed) }
+    }
+
+    @Test func namedPipeIsRejectedWithoutOpeningIt() throws {
+        let scratch = try Scratch()
+        #expect(throws: FixtureError.specialEntry("pipe")) { try scratch.seal(writeStore + "\nmkfifo pipe") }
+    }
+
+    @Test func limitsAreEnforcedOnDisk() throws {
+        #expect(throws: FixtureError.limitExceeded("totalBytes")) {
+            try Scratch().seal(limits: .init(totalBytes: 10))
+        }
+        #expect(throws: FixtureError.limitExceeded("entries")) { try Scratch().seal(limits: .init(entries: 3)) }
+        #expect(throws: FixtureError.limitExceeded("depth")) { try Scratch().seal(limits: .init(depth: 2)) }
+    }
+}
+
+@Suite struct ManifestTests {
+    @Test func untrustedDigestIsRejected() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        #expect(throws: FixtureError.untrustedManifest) {
+            try Fixture.verify(scratch.data, manifest: sealed.data, trustedDigest: digest)
+        }
+    }
+
+    @Test(arguments: ["../outside", "/etc/hosts", "a/../b", "./a", "a//b", "a/", "", "a\\b", "a\u{0}b", "a\nb"])
+    func pathTraversalIsRejected(path: String) throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        #expect(throws: FixtureError.unsafePath(path)) {
+            try scratch.verify(editing: sealed) { $0.files[0].path = path }
+        }
+    }
+
+    @Test(arguments: ["NOTES.store", "Notes.STORE"])
+    func caseCollisionIsRejected(path: String) throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal("printf main > Notes.store")
+        #expect(throws: FixtureError.collidingPaths("Notes.store")) {
+            try scratch.verify(editing: sealed) {
+                $0.files.insert(.init(path: path, bytes: 0, sha256: digest), at: 0)
+            }
+        }
+    }
+
+    @Test(arguments: ["production", "Synthetic", ""])
+    func onlySyntheticOriginIsAccepted(origin: String) throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        #expect(throws: FixtureError.invalidField("origin")) {
+            try scratch.verify(editing: sealed) { $0.origin = origin }
+        }
+        var stated = description()
+        stated.origin = origin
+        #expect(throws: FixtureError.invalidField("origin")) { try Scratch().seal(as: stated) }
+    }
+
+    @Test func omittedOriginIsRejected() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        let text = String(decoding: sealed.data, as: UTF8.self)
+            .replacingOccurrences(of: #""origin":"synthetic","#, with: "")
+        let data = Data(text.utf8)
+        #expect(data != sealed.data)
+        #expect(throws: FixtureError.malformedManifest) {
+            try Fixture.verify(scratch.data, manifest: data, trustedDigest: Fixture.sha256(data))
+        }
+    }
+
+    @Test func unknownFieldIsRejected() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        let text = String(decoding: sealed.data, as: UTF8.self).dropLast() + #","zz":1}"#
+        let data = Data(text.utf8)
+        #expect(throws: FixtureError.malformedManifest) {
+            try Fixture.verify(scratch.data, manifest: data, trustedDigest: Fixture.sha256(data))
+        }
+    }
+
+    @Test func futureFormatIsRejected() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        #expect(throws: FixtureError.unsupportedFormat(2)) {
+            try scratch.verify(editing: sealed) { $0.format = 2 }
+        }
+    }
+
+    @Test func incompleteProvenanceIsRejected() throws {
+        let edits: [(String, @Sendable (inout FixtureDescription) -> Void)] = [
+            ("fixtureID", { $0.fixtureID = "../notes" }),
+            ("schemaVersion", { $0.schemaVersion = "1.0" }),
+            ("writer.tag", { $0.writer.tag = "" }),
+            ("writer.commit", { $0.writer.commit = "<full-commit>" }),
+            ("writer.build", { $0.writer.build = "<build-id>" }),
+            ("writer.xcode", { $0.writer.xcode = " " }),
+            ("writer.os", { $0.writer.os = "<runtime-build>" }),
+            ("dataset.id", { $0.dataset.id = "" }),
+            ("dataset.revision", { $0.dataset.revision = 0 }),
+            ("expectedSnapshotDigest", { $0.expectedSnapshotDigest = "abc" })
+        ]
+        for (field, edit) in edits {
+            var changed = description()
+            edit(&changed)
+            #expect(throws: FixtureError.invalidField(field)) { try Scratch().seal(as: changed) }
+        }
+    }
+
+    @Test func unsortedOrOversizedInventoryIsRejected() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        #expect(throws: FixtureError.invalidField("files")) {
+            try scratch.verify(editing: sealed) { $0.files.reverse() }
+        }
+        #expect(throws: FixtureError.limitExceeded("totalBytes")) {
+            try scratch.verify(editing: sealed) {
+                $0.files[0].bytes = .max
+                $0.files[1].bytes = .max
+            }
+        }
+        #expect(throws: FixtureError.invalidField("files.bytes")) {
+            try scratch.verify(editing: sealed) { $0.files[0].bytes = -1 }
+        }
+    }
+}

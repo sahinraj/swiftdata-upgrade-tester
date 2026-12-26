@@ -4,5 +4,10 @@ import PackageDescription
 let package = Package(
     name: "SwiftDataUpgradeTester",
     platforms: [.macOS(.v14)],
-    targets: [.executableTarget(name: "UpgradeProbe")]
+    products: [.library(name: "FixtureKit", targets: ["FixtureKit"])],
+    targets: [
+        .executableTarget(name: "UpgradeProbe"),
+        .target(name: "FixtureKit"),
+        .testTarget(name: "FixtureKitTests", dependencies: ["FixtureKit", "UpgradeProbe"])
+    ]
 )

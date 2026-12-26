@@ -3,6 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 guard="$PWD/scripts/check-baseline"
 scripts/test-integrity
+swift build --build-tests
+# swift test also succeeds when it finds nothing, so require the suite to be registered.
+swift test list --skip-build | grep '^FixtureKitTests\.' > /dev/null
+swift test --skip-build
 swift build --product UpgradeProbe
 probe="$(swift build --show-bin-path)/UpgradeProbe"
 root=$(mktemp -d)
