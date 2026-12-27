@@ -123,8 +123,8 @@
           <div class="prop-label">Cold-reopen checks executed in separate processes on the clean trial copy</div>
         </div>
         <div>
-          <div class="prop-val">53</div>
-          <div class="prop-label">Swift Testing declarations across <code>FixtureKitTests</code> (30) &amp; <code>TrialRunnerTests</code> (23)</div>
+          <div class="prop-val">80</div>
+          <div class="prop-label">Swift Testing declarations across <code>FixtureKitTests</code> (30), <code>TrialRunnerTests</code> (23) &amp; <code>InvariantKitTests</code> (27)</div>
         </div>
         <div>
           <div class="prop-val">0</div>
@@ -292,11 +292,13 @@
       <div class="container">
         <div class="section-header">
           <p class="eyebrow">FixtureKit &amp; TrialRunner Libraries</p>
-          <h2>Hardened capture and isolated trials in Swift 6.</h2>
+          <h2>Hardened capture and trials on verified copies in Swift 6.</h2>
           <p>
             Exported as <code>FixtureKit</code> and <code>TrialRunner</code> in <code>Package.swift</code>.
             Every walk refuses unsafe paths, links, special files, and oversized trees before reading
-            a byte—and every migration runs on a verified disposable copy with cleanup guaranteed.
+            a byte. <code>TrialRunner</code> hands trusted migration code a verified copy, then tries to
+            remove that copy. It is not a sandbox; see the
+            <a class="text-link" href="https://github.com/sahinraj/swiftdata-upgrade-tester/pull/10" target="_blank" rel="noopener noreferrer">documented limits in PR #10</a>.
           </p>
         </div>
 
@@ -346,12 +348,15 @@
           </div>
           <div class="api-card">
             <span class="api-sig">TrialRunner.run(_:)</span>
-            <h3>Disposable verified workspace</h3>
+            <h3>Verified copy for trusted migration code</h3>
             <p>
               Verifies the sealed original, rejects any destination inside it via file identity
               (<code>st_dev</code>, <code>st_ino</code>) after <code>realpath</code>, copies into a
               unique <code>0700</code> directory, clears Finder locked flags (<code>lchflags</code>),
-              verifies the copy, cleans up on every exit path, and re-verifies the original.
+              and verifies the copy. When the migration returns or throws, it attempts to remove the
+              workspace and re-verifies the original. A failed removal throws
+              <code>workspaceNotRemoved</code>, and a crash of the host process can leave the
+              workspace behind.
             </p>
             <div class="api-meta">Sources/TrialRunner/TrialRunner.swift · Sendable</div>
           </div>
@@ -359,9 +364,10 @@
             <span class="api-sig">TrialWorkspace.run(_:arguments:environment:timeout:)</span>
             <h3>Supervised child execution</h3>
             <p>
-              Runs a migration executable inside the verified copy with no inherited environment
-              and discarded stdout/stderr so record values cannot leak. Cancelling the task or
-              hitting <code>timeout</code> terminates the child via <code>SIGKILL</code> before returning.
+              Starts a trusted migration executable in the verified copy's directory with no inherited
+              environment, and discards its stdout and stderr. The child is not sandboxed and can write
+              elsewhere. Cancelling the task or hitting <code>timeout</code> kills the child with
+              <code>SIGKILL</code>, but background processes it started are not tracked.
             </p>
             <div class="api-meta">Sources/TrialRunner/ChildProcess.swift · TrialWorkspace.swift</div>
           </div>
@@ -408,7 +414,7 @@
             <div class="cmd-head">
               <div>
                 <h3>Swift Testing suites</h3>
-                <span>53 cases: FixtureKitTests (30) &amp; TrialRunnerTests (23)</span>
+                <span>80 cases: FixtureKitTests (30), TrialRunnerTests (23) &amp; InvariantKitTests (27)</span>
               </div>
               <button class="copy-btn" type="button" data-copy="cmd-test">Copy</button>
             </div>
@@ -431,7 +437,7 @@
             <div class="cmd-head">
               <div>
                 <h3>Add as a Swift package dependency</h3>
-                <span>Exports FixtureKit and TrialRunner library products</span>
+                <span>Exports FixtureKit, TrialRunner and InvariantKit library products</span>
               </div>
               <button class="copy-btn" type="button" data-copy="cmd-spm">Copy</button>
             </div>

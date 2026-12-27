@@ -274,7 +274,7 @@
       badge: 'REFUSED',
       badgeClass: 'warn',
       diag: 'TrialError.destinationInsideFixture',
-      explain: 'Compares (st_dev, st_ino) identity after realpath so symlinks, aliases, and letter case cannot place a writable trial inside the sealed original.'
+      explain: 'Compares (st_dev, st_ino) identity after realpath so symlinks, aliases, and letter case cannot hide a workspace root inside the sealed original.'
     }
   ];
 
@@ -352,7 +352,7 @@
       ['case childCrashed(signal: Int32)', 'The child migration process terminated by signal.'],
       ['case childTimedOut', 'Child exceeded timeout and was killed via SIGKILL.'],
       ['case fixtureChanged(FixtureError, migrationError:)', 'Original fixture no longer matched its seal after the trial; quarantine it.'],
-      ['case workspaceNotRemoved(migrationError:)', 'Temporary workspace could not be deleted after the trial finished.']
+      ['case workspaceNotRemoved(migrationError:)', 'Cleanup was attempted but failed, so the temporary workspace may still be on disk.']
     ]
   };
 
