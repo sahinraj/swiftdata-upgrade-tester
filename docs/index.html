@@ -123,8 +123,8 @@
           <div class="prop-label">Cold-reopen checks executed in separate processes on the clean trial copy</div>
         </div>
         <div>
-          <div class="prop-val">30</div>
-          <div class="prop-label">Swift Testing declarations across <code>FixtureKitTests</code> &amp; <code>SwiftDataCaptureTests</code></div>
+          <div class="prop-val">53</div>
+          <div class="prop-label">Swift Testing declarations across <code>FixtureKitTests</code> (30) &amp; <code>TrialRunnerTests</code> (23)</div>
         </div>
         <div>
           <div class="prop-val">0</div>
@@ -271,7 +271,7 @@
               <h3>Interactive defect &amp; tamper simulator</h3>
               <p>Select a synthetic fault to see the exact error or diagnostic raised before or after migration.</p>
             </div>
-            <span class="pill info">FixtureKit + UpgradeProbe</span>
+            <span class="pill info">FixtureKit + TrialRunner + UpgradeProbe</span>
           </div>
           <div class="tamper-body">
             <div class="tamper-list" role="tablist" aria-label="Synthetic faults" id="tamper-list"></div>
@@ -291,12 +291,12 @@
     <section id="fixturekit" class="section" data-reveal>
       <div class="container">
         <div class="section-header">
-          <p class="eyebrow">FixtureKit Library</p>
-          <h2>Hardened synthetic store capture in Swift 6.</h2>
+          <p class="eyebrow">FixtureKit &amp; TrialRunner Libraries</p>
+          <h2>Hardened capture and isolated trials in Swift 6.</h2>
           <p>
-            Exported as the <code>FixtureKit</code> library product in <code>Package.swift</code>.
-            Every directory walk refuses unsafe paths, links, special files, and oversized trees
-            before reading a single byte of store content.
+            Exported as <code>FixtureKit</code> and <code>TrialRunner</code> in <code>Package.swift</code>.
+            Every walk refuses unsafe paths, links, special files, and oversized trees before reading
+            a byte—and every migration runs on a verified disposable copy with cleanup guaranteed.
           </p>
         </div>
 
@@ -344,14 +344,36 @@
             </p>
             <div class="api-meta">Defaults: 1,024 entries · 1 GiB total · depth 16</div>
           </div>
+          <div class="api-card">
+            <span class="api-sig">TrialRunner.run(_:)</span>
+            <h3>Disposable verified workspace</h3>
+            <p>
+              Verifies the sealed original, rejects any destination inside it via file identity
+              (<code>st_dev</code>, <code>st_ino</code>) after <code>realpath</code>, copies into a
+              unique <code>0700</code> directory, clears Finder locked flags (<code>lchflags</code>),
+              verifies the copy, cleans up on every exit path, and re-verifies the original.
+            </p>
+            <div class="api-meta">Sources/TrialRunner/TrialRunner.swift · Sendable</div>
+          </div>
+          <div class="api-card">
+            <span class="api-sig">TrialWorkspace.run(_:arguments:environment:timeout:)</span>
+            <h3>Supervised child execution</h3>
+            <p>
+              Runs a migration executable inside the verified copy with no inherited environment
+              and discarded stdout/stderr so record values cannot leak. Cancelling the task or
+              hitting <code>timeout</code> terminates the child via <code>SIGKILL</code> before returning.
+            </p>
+            <div class="api-meta">Sources/TrialRunner/ChildProcess.swift · TrialWorkspace.swift</div>
+          </div>
         </div>
 
         <div class="error-catalog">
-          <div class="error-tabs" role="tablist" aria-label="FixtureError categories">
+          <div class="error-tabs" role="tablist" aria-label="FixtureError and TrialError categories">
             <button class="error-tab" type="button" role="tab" data-errcat="writer" aria-selected="true">Writer (5)</button>
             <button class="error-tab" type="button" role="tab" data-errcat="manifest" aria-selected="false">Manifest (6)</button>
             <button class="error-tab" type="button" role="tab" data-errcat="directory" aria-selected="false">Directory (7)</button>
             <button class="error-tab" type="button" role="tab" data-errcat="diff" aria-selected="false">InventoryDifference (3)</button>
+            <button class="error-tab" type="button" role="tab" data-errcat="trial" aria-selected="false">TrialError (10)</button>
           </div>
           <div class="error-list" id="error-list"></div>
         </div>
@@ -385,8 +407,8 @@
           <div class="cmd-card">
             <div class="cmd-head">
               <div>
-                <h3>FixtureKit test suite</h3>
-                <span>30 Swift Testing cases for capture, sealing &amp; manifest rules</span>
+                <h3>Swift Testing suites</h3>
+                <span>53 cases: FixtureKitTests (30) &amp; TrialRunnerTests (23)</span>
               </div>
               <button class="copy-btn" type="button" data-copy="cmd-test">Copy</button>
             </div>
@@ -409,7 +431,7 @@
             <div class="cmd-head">
               <div>
                 <h3>Add as a Swift package dependency</h3>
-                <span>Use FixtureKit to seal synthetic stores in your own tests</span>
+                <span>Exports FixtureKit and TrialRunner library products</span>
               </div>
               <button class="copy-btn" type="button" data-copy="cmd-spm">Copy</button>
             </div>
@@ -458,7 +480,7 @@
             <tbody>
               <tr>
                 <td>0.1 Store capture</td>
-                <td><span class="pill pass">FixtureKit landed</span></td>
+                <td><span class="pill pass">FixtureKit + TrialRunner</span></td>
                 <td>Independent writer exits before capture. Baseline file inventory and digests match before and after every trial.</td>
               </tr>
               <tr>
