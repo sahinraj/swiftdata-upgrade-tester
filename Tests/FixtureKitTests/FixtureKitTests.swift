@@ -100,6 +100,17 @@ private final class Scratch {
         #expect(try FileManager.default.contentsOfDirectory(atPath: scratch.data.path) == [])
     }
 
+    /// These writers exit as soon as they are told to stop, one by signal and one with status zero.
+    @Test(arguments: ["exec sleep 30", "trap 'exit 0' TERM; while :; do sleep 0.01; done"])
+    func writerThatExitsAtItsTimeoutIsStillTimedOut(script: String) throws {
+        let scratch = try Scratch()
+        for _ in 1...20 {
+            #expect(throws: FixtureError.writerTimedOut) {
+                try Fixture.runWriter(shell, arguments: ["-c", script], in: scratch.data, timeout: 0.05)
+            }
+        }
+    }
+
     @Test func writerThatIgnoresTerminationIsKilled() throws {
         let scratch = try Scratch()
         #expect(throws: FixtureError.writerTimedOut) {
@@ -496,6 +507,20 @@ private final class Scratch {
         let process = try launch(":")
         #expect(process.wait() == .status(0))
         #expect(!process.send(0))
+    }
+
+    /// The child is gone long before the reason is noted, but `wait` must not return until it is.
+    @Test func reasonForASignalIsRecordedBeforeWaitReturns() throws {
+        let process = try launch("exec sleep 30")
+        let recorded = DispatchSemaphore(value: 0)
+        process.schedule(after: 0) {
+            process.send(SIGTERM) {
+                Thread.sleep(forTimeInterval: 0.3)
+                recorded.signal()
+            }
+        }
+        #expect(process.wait() == .signal(SIGTERM))
+        #expect(recorded.wait(timeout: .now()) == .success)
     }
 
     /// Threads that belong to a pool often block signals, which a child would otherwise inherit.

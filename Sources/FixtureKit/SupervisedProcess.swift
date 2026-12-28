@@ -43,9 +43,16 @@ package final class SupervisedProcess: @unchecked Sendable {
     }
 
     /// Returns false, without sending anything, once the child has been reaped.
+    ///
+    /// - Parameter record: Runs only if the signal was sent, and always before `wait` can return. Note the
+    ///   reason for the signal here, because the child may exit before this method does.
     @discardableResult
-    package func send(_ signal: Int32) -> Bool {
-        lock.withLock { !reaped && kill(identifier, signal) == 0 }
+    package func send(_ signal: Int32, record: () -> Void = {}) -> Bool {
+        lock.withLock {
+            guard !reaped, kill(identifier, signal) == 0 else { return false }
+            record()
+            return true
+        }
     }
 
     /// Blocks the calling thread until the child has exited, then reaps it and drops every timer.

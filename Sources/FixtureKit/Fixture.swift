@@ -62,7 +62,7 @@ public enum Fixture {
                                             environment: environment, in: directory)
         let timedOut = DispatchSemaphore(value: 0)
         process.schedule(after: timeout) { [weak process] in
-            if process?.send(SIGTERM) == true { timedOut.signal() }
+            process?.send(SIGTERM) { timedOut.signal() }
         }
         process.schedule(after: timeout + 2) { [weak process] in process?.send(SIGKILL) }
         let exit = process.wait()
