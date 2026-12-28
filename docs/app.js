@@ -353,6 +353,9 @@
       ['case childTimedOut', 'Child exceeded timeout and was killed via SIGKILL.'],
       ['case fixtureChanged(FixtureError, migrationError:)', 'Original fixture no longer matched its seal after the trial; quarantine it.'],
       ['case workspaceNotRemoved(migrationError:)', 'Cleanup was attempted but failed, so the temporary workspace may still be on disk.']
+    ],
+    rename: [
+      ['case nameInUse(RecordID, PropertyName)', 'The rename would overwrite another property and hide its loss.']
     ]
   };
 
