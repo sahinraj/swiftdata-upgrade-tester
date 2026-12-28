@@ -6,8 +6,8 @@ import sys
 
 blocked = re.compile(
     r"(^|/)(\.env[^/]*|holdout|runs|_EXTERNAL_DATA|Backups|\.ssh|\.aws|xcuserdata|DerivedData|"
-    r"GoogleService-Info.plist|credentials[^/]*|[^/]*\.(?:key|pem|p8|p12|"
-    r"mobileprovision|xcresult|(?:sqlite|store|db)(?:-wal|-shm|-journal)?|sqlite3|log|zip|ipa|xcarchive))(/|$)", re.I
+    r"GoogleService-Info\.plist|credentials[^/]*|[^/]*\.(?:key|pem|p8|p12|"
+    r"mobileprovision|xcresult|(?:sqlite3?|store|db)(?:-wal|-shm|-journal)?|log|zip|ipa|xcarchive))(/|$)", re.I
 )
 secrets = re.compile(
     rb"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{36,}|"
