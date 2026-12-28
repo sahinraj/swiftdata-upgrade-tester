@@ -32,7 +32,8 @@ public struct TrialRunner: Sendable {
         self.manifest = manifest
         self.trustedDigest = trustedDigest
         self.limits = limits
-        self.workspaceRoot = workspaceRoot
+        // A relative URL would otherwise follow later changes of the working directory.
+        self.workspaceRoot = workspaceRoot.standardizedFileURL
         self.copy = copy
     }
 

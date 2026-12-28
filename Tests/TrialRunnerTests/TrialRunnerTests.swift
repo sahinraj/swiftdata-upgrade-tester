@@ -263,6 +263,46 @@ private struct MigrationFailure: Error, Equatable {}
     }
 }
 
+@Suite(.timeLimit(.minutes(1))) struct RelativePathTests {
+    /// Unlike `URL(fileURLWithPath:)`, a URL parsed from a string does not remember the directory it was
+    /// relative to. This is the only test that changes the process's working directory.
+    @Test func laterWorkingDirectoryChangeDoesNotRedirectPaths() async throws {
+        let scratch = try Scratch()
+        let original = FileManager.default.currentDirectoryPath
+        defer { #expect(chdir(original) == 0) }
+        let elsewhere = scratch.root.appendingPathComponent("elsewhere")
+        for path in ["captured", "elsewhere"] {
+            try FileManager.default.createDirectory(at: scratch.root.appendingPathComponent(path),
+                                                    withIntermediateDirectories: false)
+        }
+
+        #expect(chdir(scratch.root.path) == 0)
+        let writer = try Fixture.runWriter(shell, arguments: ["-c", "printf main > Notes.store"],
+                                           in: #require(URL(string: "file:captured")), timeout: 20)
+        let runner = TrialRunner(fixture: scratch.fixture, manifest: scratch.sealed.data,
+                                 trustedDigest: scratch.sealed.digest,
+                                 workspaceRoot: try #require(URL(string: "file:workspaces")))
+        #expect(chdir(elsewhere.path) == 0)
+
+        let manifest = scratch.sealed.manifest
+        let sealed = try Fixture.seal(writer, as: FixtureDescription(
+            fixtureID: manifest.fixtureID, origin: manifest.origin, schemaVersion: manifest.schemaVersion,
+            writer: manifest.writer, dataset: manifest.dataset, store: manifest.store,
+            expectedSnapshotDigest: manifest.expectedSnapshotDigest))
+        #expect(sealed.manifest.files.map(\.path) == ["Notes.store"])
+        #expect(throws: FixtureError.manifestInsideFixture) {
+            try sealed.writeManifest(to: scratch.root.appendingPathComponent("captured/manifest.json"))
+        }
+
+        let parent = try await runner.run { workspace in
+            workspace.directory.deletingLastPathComponent().deletingLastPathComponent()
+                .resolvingSymlinksInPath().path
+        }
+        #expect(parent == scratch.workspaces.resolvingSymlinksInPath().path)
+        try scratch.expectCleanAndIntact()
+    }
+}
+
 @Suite(.timeLimit(.minutes(1))) struct CleanupTests {
     @Test func thrownErrorCleansUp() async throws {
         let scratch = try Scratch()

@@ -55,6 +55,8 @@ public enum Fixture {
     public static func runWriter(_ executable: URL, arguments: [String], environment: [String: String] = [:],
                                  in directory: URL, timeout: TimeInterval) throws -> CompletedWriter {
         guard SupervisedProcess.isValid(timeout: timeout) else { throw FixtureError.invalidTimeout }
+        // A relative URL would otherwise follow later changes of the working directory.
+        let directory = directory.standardizedFileURL
         guard try Inventory.isEmpty(directory) else { throw FixtureError.directoryNotEmpty }
 
         let process = try SupervisedProcess(launching: executable, arguments: arguments,
