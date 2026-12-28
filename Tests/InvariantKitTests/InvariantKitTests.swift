@@ -109,6 +109,10 @@ private func lines(_ expected: Snapshot, _ observed: Snapshot, revealingValues: 
         (.decimal(Decimal(string: "19.99")!), .decimal(19)),
         (.text("caf\u{E9}"), .text("cafe\u{301}")),
         (.date(Date(timeIntervalSince1970: 1_000)), .date(Date(timeIntervalSince1970: 1))),
+        (.date(Date(timeIntervalSinceReferenceDate: 0)), .date(Date(timeIntervalSinceReferenceDate: -0.0))),
+        (.date(Date(timeIntervalSinceReferenceDate: .nan)), .date(Date(timeIntervalSinceReferenceDate: 0))),
+        (.real(.nan), .real(0)),
+        (.decimal(.nan), .decimal(0)),
         (.uuid(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!),
          .uuid(UUID(uuidString: "00000000-0000-0000-0000-000000000002")!)),
         (.data(Data([1])), .data(Data([1, 0])))
