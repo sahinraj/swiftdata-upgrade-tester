@@ -37,6 +37,7 @@ private final class Scratch {
 
     func file(_ path: String) -> URL { data.appendingPathComponent(path) }
 
+    @discardableResult
     func seal(_ script: String = writeStore, as description: FixtureDescription = description(),
               limits: FixtureLimits = .init()) throws -> SealedFixture {
         let writer = try Fixture.runWriter(shell, arguments: ["-c", script], in: data, timeout: 20)
@@ -83,6 +84,21 @@ private final class Scratch {
     @Test func failedWriterIsRejected() throws {
         let scratch = try Scratch()
         #expect(throws: FixtureError.writerFailed(status: 3)) { try scratch.seal(writeStore + "\nexit 3") }
+    }
+
+    @Test func writerNeedsARealDirectory() throws {
+        let scratch = try Scratch()
+        let alias = scratch.root.appendingPathComponent("alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: scratch.data)
+        let file = scratch.root.appendingPathComponent("file")
+        try Data().write(to: file)
+        for (location, error) in [(alias, FixtureError.linkedEntry(".")), (file, .specialEntry(".")),
+                                  (scratch.root.appendingPathComponent("absent"), .unreadable("."))] {
+            #expect(throws: error) {
+                try Fixture.runWriter(shell, arguments: ["-c", writeStore], in: location, timeout: 20)
+            }
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: scratch.data.path) == [])
     }
 
     @Test func unfinishedWriterIsStoppedAndRejected() throws {
@@ -247,6 +263,75 @@ private final class Scratch {
         try FileManager.default.linkItem(at: scratch.file("Notes.store"),
                                          to: scratch.root.appendingPathComponent("outside"))
         #expect(throws: FixtureError.linkedEntry("Notes.store")) { try scratch.verify(sealed) }
+    }
+
+    /// Runs `change` after the directory has been listed but before any content is read.
+    private func files(in scratch: Scratch, changing change: () throws -> Void) throws {
+        _ = try Inventory.files(in: scratch.data, limits: .init(), afterWalk: change)
+    }
+
+    /// The replacement has the same name, size and bytes, so only its identity gives it away.
+    @Test func fileReplacedAfterListingIsRejected() throws {
+        let scratch = try Scratch()
+        try scratch.seal()
+        #expect(throws: FixtureError.changedDuringCapture) {
+            try files(in: scratch) {
+                let copy = scratch.root.appendingPathComponent("copy")
+                try FileManager.default.copyItem(at: scratch.file("Notes.store"), to: copy)
+                #expect(rename(copy.path, scratch.file("Notes.store").path) == 0)
+            }
+        }
+    }
+
+    @Test func fileLinkedAfterListingIsRejected() throws {
+        let scratch = try Scratch()
+        try scratch.seal()
+        #expect(throws: FixtureError.linkedEntry("Notes.store")) {
+            try files(in: scratch) {
+                try FileManager.default.linkItem(at: scratch.file("Notes.store"),
+                                                 to: scratch.root.appendingPathComponent("outside"))
+            }
+        }
+    }
+
+    /// The link leads to the original files, so their identities match and only refusing the link helps.
+    @Test(arguments: [".Notes_SUPPORT", ".Notes_SUPPORT/_EXTERNAL_DATA", "Notes.store"])
+    func entrySwappedForALinkAfterListingIsRejected(path: String) throws {
+        let scratch = try Scratch()
+        try scratch.seal()
+        #expect(throws: FixtureError.changedDuringCapture) {
+            try files(in: scratch) {
+                let outside = scratch.root.appendingPathComponent("outside")
+                try FileManager.default.moveItem(at: scratch.file(path), to: outside)
+                try FileManager.default.createSymbolicLink(at: scratch.file(path), withDestinationURL: outside)
+            }
+        }
+    }
+
+    /// The inventory keeps reading the directory it opened, not whatever now has its name.
+    @Test func rootSwappedAfterListingIsNotFollowed() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        let decoy = scratch.root.appendingPathComponent("decoy")
+        try FileManager.default.createDirectory(at: decoy, withIntermediateDirectories: false)
+        let files = try Inventory.files(in: scratch.data, limits: .init(), afterWalk: {
+            try FileManager.default.moveItem(at: scratch.data, to: scratch.root.appendingPathComponent("moved"))
+            try FileManager.default.createSymbolicLink(at: scratch.data, withDestinationURL: decoy)
+        })
+        #expect(files == sealed.manifest.files)
+    }
+
+    @Test func interruptedCallsAreRetriedAndOtherFailuresAreNot() {
+        for (code, attempts, outcome) in [(EINTR, 3, 7), (EIO, 1, -1), (EACCES, 1, -1)] {
+            var calls = 0
+            let result = retryingInterruptedCall { () -> Int in
+                calls += 1
+                errno = code
+                return calls < 3 ? -1 : 7
+            }
+            #expect(calls == attempts)
+            #expect(result == outcome)
+        }
     }
 
     @Test func namedPipeIsRejectedWithoutOpeningIt() throws {

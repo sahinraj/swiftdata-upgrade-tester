@@ -54,9 +54,7 @@ public enum Fixture {
     /// because it could contain record values. The directory is left in place on failure.
     public static func runWriter(_ executable: URL, arguments: [String], environment: [String: String] = [:],
                                  in directory: URL, timeout: TimeInterval) throws -> CompletedWriter {
-        guard try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty else {
-            throw FixtureError.directoryNotEmpty
-        }
+        guard try Inventory.isEmpty(directory) else { throw FixtureError.directoryNotEmpty }
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
