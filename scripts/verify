@@ -4,8 +4,15 @@ cd "$(dirname "$0")/.."
 guard="$PWD/scripts/check-baseline"
 scripts/test-integrity
 swift build --build-tests
-# swift test also succeeds when it finds nothing, so require the suite to be registered.
-swift test list --skip-build | grep '^FixtureKitTests\.' > /dev/null
+# swift test also succeeds when it finds nothing, so require every suite to be registered.
+tests=$(swift test list --skip-build)
+for suite in FixtureKitTests TrialRunnerTests InvariantKitTests
+do
+    if ! printf '%s\n' "$tests" | grep "^$suite\." > /dev/null; then
+        echo "$suite is not registered" >&2
+        exit 1
+    fi
+done
 swift test --skip-build
 swift build --product UpgradeProbe
 probe="$(swift build --show-bin-path)/UpgradeProbe"
