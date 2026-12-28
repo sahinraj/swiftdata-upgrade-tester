@@ -37,6 +37,7 @@ private final class Scratch {
 
     func file(_ path: String) -> URL { data.appendingPathComponent(path) }
 
+    @discardableResult
     func seal(_ script: String = writeStore, as description: FixtureDescription = description(),
               limits: FixtureLimits = .init()) throws -> SealedFixture {
         let writer = try Fixture.runWriter(shell, arguments: ["-c", script], in: data, timeout: 20)
@@ -85,6 +86,54 @@ private final class Scratch {
         #expect(throws: FixtureError.writerFailed(status: 3)) { try scratch.seal(writeStore + "\nexit 3") }
     }
 
+    @Test func crashedWriterIsNotReportedAsAnExitStatus() throws {
+        #expect(throws: FixtureError.writerCrashed(signal: SIGKILL)) { try Scratch().seal("kill -KILL $$") }
+        #expect(throws: FixtureError.writerFailed(status: SIGKILL)) { try Scratch().seal("exit \(SIGKILL)") }
+    }
+
+    @Test(arguments: [.nan, .infinity, -1] as [TimeInterval])
+    func invalidTimeoutIsRejectedBeforeLaunch(timeout: TimeInterval) throws {
+        let scratch = try Scratch()
+        #expect(throws: FixtureError.invalidTimeout) {
+            try Fixture.runWriter(shell, arguments: ["-c", writeStore], in: scratch.data, timeout: timeout)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: scratch.data.path) == [])
+    }
+
+    /// These writers exit as soon as they are told to stop, one by signal and one with status zero.
+    @Test(arguments: ["exec sleep 30", "trap 'exit 0' TERM; while :; do sleep 0.01; done"])
+    func writerThatExitsAtItsTimeoutIsStillTimedOut(script: String) throws {
+        let scratch = try Scratch()
+        for _ in 1...20 {
+            #expect(throws: FixtureError.writerTimedOut) {
+                try Fixture.runWriter(shell, arguments: ["-c", script], in: scratch.data, timeout: 0.05)
+            }
+        }
+    }
+
+    @Test func writerThatIgnoresTerminationIsKilled() throws {
+        let scratch = try Scratch()
+        #expect(throws: FixtureError.writerTimedOut) {
+            try Fixture.runWriter(shell, arguments: ["-c", "trap '' TERM; while :; do sleep 0.1; done"],
+                                  in: scratch.data, timeout: 0.5)
+        }
+    }
+
+    @Test func writerNeedsARealDirectory() throws {
+        let scratch = try Scratch()
+        let alias = scratch.root.appendingPathComponent("alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: scratch.data)
+        let file = scratch.root.appendingPathComponent("file")
+        try Data().write(to: file)
+        for (location, error) in [(alias, FixtureError.linkedEntry(".")), (file, .specialEntry(".")),
+                                  (scratch.root.appendingPathComponent("absent"), .unreadable("."))] {
+            #expect(throws: error) {
+                try Fixture.runWriter(shell, arguments: ["-c", writeStore], in: location, timeout: 20)
+            }
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: scratch.data.path) == [])
+    }
+
     @Test func unfinishedWriterIsStoppedAndRejected() throws {
         let scratch = try Scratch()
         #expect(throws: FixtureError.writerTimedOut) {
@@ -105,7 +154,10 @@ private final class Scratch {
         holder.standardInput = input
         holder.standardOutput = output
         try holder.run()
-        defer { holder.terminate() }
+        defer {
+            if holder.isRunning { holder.terminate() }
+            holder.waitUntilExit()
+        }
         input.fileHandleForWriting.write(Data("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE demo(id INTEGER);
@@ -246,6 +298,75 @@ private final class Scratch {
         #expect(throws: FixtureError.linkedEntry("Notes.store")) { try scratch.verify(sealed) }
     }
 
+    /// Runs `change` after the directory has been listed but before any content is read.
+    private func files(in scratch: Scratch, changing change: () throws -> Void) throws {
+        _ = try Inventory.files(in: scratch.data, limits: .init(), afterWalk: change)
+    }
+
+    /// The replacement has the same name, size and bytes, so only its identity gives it away.
+    @Test func fileReplacedAfterListingIsRejected() throws {
+        let scratch = try Scratch()
+        try scratch.seal()
+        #expect(throws: FixtureError.changedDuringCapture) {
+            try files(in: scratch) {
+                let copy = scratch.root.appendingPathComponent("copy")
+                try FileManager.default.copyItem(at: scratch.file("Notes.store"), to: copy)
+                #expect(rename(copy.path, scratch.file("Notes.store").path) == 0)
+            }
+        }
+    }
+
+    @Test func fileLinkedAfterListingIsRejected() throws {
+        let scratch = try Scratch()
+        try scratch.seal()
+        #expect(throws: FixtureError.linkedEntry("Notes.store")) {
+            try files(in: scratch) {
+                try FileManager.default.linkItem(at: scratch.file("Notes.store"),
+                                                 to: scratch.root.appendingPathComponent("outside"))
+            }
+        }
+    }
+
+    /// The link leads to the original files, so their identities match and only refusing the link helps.
+    @Test(arguments: [".Notes_SUPPORT", ".Notes_SUPPORT/_EXTERNAL_DATA", "Notes.store"])
+    func entrySwappedForALinkAfterListingIsRejected(path: String) throws {
+        let scratch = try Scratch()
+        try scratch.seal()
+        #expect(throws: FixtureError.changedDuringCapture) {
+            try files(in: scratch) {
+                let outside = scratch.root.appendingPathComponent("outside")
+                try FileManager.default.moveItem(at: scratch.file(path), to: outside)
+                try FileManager.default.createSymbolicLink(at: scratch.file(path), withDestinationURL: outside)
+            }
+        }
+    }
+
+    /// The inventory keeps reading the directory it opened, not whatever now has its name.
+    @Test func rootSwappedAfterListingIsNotFollowed() throws {
+        let scratch = try Scratch()
+        let sealed = try scratch.seal()
+        let decoy = scratch.root.appendingPathComponent("decoy")
+        try FileManager.default.createDirectory(at: decoy, withIntermediateDirectories: false)
+        let files = try Inventory.files(in: scratch.data, limits: .init(), afterWalk: {
+            try FileManager.default.moveItem(at: scratch.data, to: scratch.root.appendingPathComponent("moved"))
+            try FileManager.default.createSymbolicLink(at: scratch.data, withDestinationURL: decoy)
+        })
+        #expect(files == sealed.manifest.files)
+    }
+
+    @Test func interruptedCallsAreRetriedAndOtherFailuresAreNot() {
+        for (code, attempts, outcome) in [(EINTR, 3, 7), (EIO, 1, -1), (EACCES, 1, -1)] {
+            var calls = 0
+            let result = retryingInterruptedCall { () -> Int in
+                calls += 1
+                errno = code
+                return calls < 3 ? -1 : 7
+            }
+            #expect(calls == attempts)
+            #expect(result == outcome)
+        }
+    }
+
     @Test func namedPipeIsRejectedWithoutOpeningIt() throws {
         let scratch = try Scratch()
         #expect(throws: FixtureError.specialEntry("pipe")) { try scratch.seal(writeStore + "\nmkfifo pipe") }
@@ -366,5 +487,60 @@ private final class Scratch {
         #expect(throws: FixtureError.invalidField("files.bytes")) {
             try scratch.verify(editing: sealed) { $0.files[0].bytes = -1 }
         }
+    }
+}
+
+@Suite struct SupervisedProcessTests {
+    private func launch(_ script: String) throws -> SupervisedProcess {
+        try SupervisedProcess(launching: shell, arguments: ["-c", script], environment: [:],
+                              in: FileManager.default.temporaryDirectory)
+    }
+
+    @Test func exitStatusAndSignalAreDistinct() throws {
+        #expect(try launch("exit 0").wait() == .status(0))
+        #expect(try launch("exit 255").wait() == .status(255))
+        #expect(try launch("kill -KILL $$").wait() == .signal(SIGKILL))
+    }
+
+    /// After reaping, the identifier may belong to another process.
+    @Test func reapedChildIsNeverSignalled() throws {
+        let process = try launch(":")
+        #expect(process.wait() == .status(0))
+        #expect(!process.send(0))
+    }
+
+    /// The child is gone long before the reason is noted, but `wait` must not return until it is.
+    @Test func reasonForASignalIsRecordedBeforeWaitReturns() throws {
+        let process = try launch("exec sleep 30")
+        let recorded = DispatchSemaphore(value: 0)
+        process.schedule(after: 0) {
+            process.send(SIGTERM) {
+                Thread.sleep(forTimeInterval: 0.3)
+                recorded.signal()
+            }
+        }
+        #expect(process.wait() == .signal(SIGTERM))
+        #expect(recorded.wait(timeout: .now()) == .success)
+    }
+
+    /// Threads that belong to a pool often block signals, which a child would otherwise inherit.
+    @Test func childDoesNotInheritBlockedSignals() throws {
+        var blocked = sigset_t(), previous = sigset_t()
+        sigemptyset(&blocked)
+        sigaddset(&blocked, SIGTERM)
+        #expect(pthread_sigmask(SIG_BLOCK, &blocked, &previous) == 0)
+        defer { pthread_sigmask(SIG_SETMASK, &previous, nil) }
+        let process = try launch("exec sleep 5")
+        #expect(process.send(SIGTERM))
+        #expect(process.wait() == .signal(SIGTERM))
+    }
+
+    @Test func childGetsOnlyTheGivenEnvironmentAndDirectory() throws {
+        let scratch = try Scratch()
+        let process = try SupervisedProcess(
+            launching: shell, arguments: ["-c", #"[ "$GIVEN" = yes ] && [ -z "$HOME" ] && : > here"#],
+            environment: ["GIVEN": "yes"], in: scratch.data)
+        #expect(process.wait() == .status(0))
+        #expect(FileManager.default.fileExists(atPath: scratch.file("here").path))
     }
 }

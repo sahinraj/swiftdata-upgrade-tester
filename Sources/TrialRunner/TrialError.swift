@@ -12,6 +12,7 @@ public enum TrialError: Error, Sendable {
     case copyRejected(FixtureError)
 
     // Child process
+    case invalidTimeout
     case childNotLaunched
     case childFailed(status: Int32)
     case childCrashed(signal: Int32)

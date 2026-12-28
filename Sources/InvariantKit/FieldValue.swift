@@ -51,7 +51,7 @@ public enum FieldValue: Sendable {
 
 extension FieldValue: Equatable {
     /// Exact equality. Types never match each other, text compares by UTF-8 so a normalization change
-    /// is a change, and real numbers compare by bit pattern.
+    /// is a change, and real numbers and dates compare by bit pattern.
     public static func == (left: FieldValue, right: FieldValue) -> Bool {
         switch (left, right) {
         case (.null, .null): true
@@ -60,7 +60,8 @@ extension FieldValue: Equatable {
         case (.real(let left), .real(let right)): left.bitPattern == right.bitPattern
         case (.decimal(let left), .decimal(let right)): left == right
         case (.text(let left), .text(let right)): left.isIdentical(to: right)
-        case (.date(let left), .date(let right)): left == right
+        case (.date(let left), .date(let right)):
+            left.timeIntervalSinceReferenceDate.bitPattern == right.timeIntervalSinceReferenceDate.bitPattern
         case (.uuid(let left), .uuid(let right)): left == right
         case (.data(let left), .data(let right)): left == right
         default: false

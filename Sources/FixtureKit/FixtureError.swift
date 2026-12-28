@@ -2,7 +2,9 @@
 public enum FixtureError: Error, Equatable, Sendable {
     // Writer
     case directoryNotEmpty
+    case invalidTimeout
     case writerFailed(status: Int32)
+    case writerCrashed(signal: Int32)
     case writerTimedOut
     case writerStillOpen(String)
     case changedDuringCapture

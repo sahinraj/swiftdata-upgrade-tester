@@ -22,3 +22,11 @@ enum FixturePath {
         first.utf8.lexicographicallyPrecedes(second.utf8)
     }
 }
+
+extension URL {
+    /// This location as an absolute path, fixed now so that it does not follow later changes of the
+    /// working directory. `standardizedFileURL` alone leaves some relative URLs relative.
+    ///
+    /// Links are not resolved, because callers must still be able to refuse them.
+    package var pinnedToCurrentDirectory: URL { URL(fileURLWithPath: path).standardizedFileURL }
+}

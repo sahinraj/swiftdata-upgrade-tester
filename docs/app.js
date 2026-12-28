@@ -315,7 +315,9 @@
   const errorCatalog = {
     writer: [
       ['case directoryNotEmpty', 'Target directory must start completely empty before launching the writer.'],
-      ['case writerFailed(status: Int32)', 'Writer exited with a non-zero status code or abnormal termination.'],
+      ['case invalidTimeout', 'Timeout was negative, infinite, or not a number; nothing was launched.'],
+      ['case writerFailed(status: Int32)', 'Writer exited with a non-zero status code.'],
+      ['case writerCrashed(signal: Int32)', 'Writer was terminated by a signal.'],
       ['case writerTimedOut', 'Writer exceeded timeout; stopped via SIGTERM then SIGKILL.'],
       ['case writerStillOpen(String)', 'POSIX F_GETLK detected an active lock held on a captured file.'],
       ['case changedDuringCapture', 'Second inventory pass differed from the first, proving concurrent writes.']
@@ -347,6 +349,7 @@
       ['case destinationInsideFixture', 'workspaceRoot resolves to the fixture directory or anywhere inside it.'],
       ['case copyFailed', 'Copying the sealed fixture into the disposable workspace threw an error.'],
       ['case copyRejected(FixtureError)', 'The freshly copied workspace failed Fixture.verify before migration started.'],
+      ['case invalidTimeout', 'Timeout was negative, infinite, or not a number; nothing was launched.'],
       ['case childNotLaunched', 'TrialWorkspace.run could not launch the child executable.'],
       ['case childFailed(status: Int32)', 'The child migration process exited with a non-zero status code.'],
       ['case childCrashed(signal: Int32)', 'The child migration process terminated by signal.'],

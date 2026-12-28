@@ -263,6 +263,46 @@ private struct MigrationFailure: Error, Equatable {}
     }
 }
 
+@Suite(.timeLimit(.minutes(1))) struct RelativePathTests {
+    /// Unlike `URL(fileURLWithPath:)`, a URL parsed from a string does not remember the directory it was
+    /// relative to. This is the only test that changes the process's working directory.
+    @Test func laterWorkingDirectoryChangeDoesNotRedirectPaths() async throws {
+        let scratch = try Scratch()
+        let original = FileManager.default.currentDirectoryPath
+        defer { #expect(chdir(original) == 0) }
+        let elsewhere = scratch.root.appendingPathComponent("elsewhere")
+        for path in ["captured", "elsewhere"] {
+            try FileManager.default.createDirectory(at: scratch.root.appendingPathComponent(path),
+                                                    withIntermediateDirectories: false)
+        }
+
+        #expect(chdir(scratch.root.path) == 0)
+        let writer = try Fixture.runWriter(shell, arguments: ["-c", "printf main > Notes.store"],
+                                           in: #require(URL(string: "captured")), timeout: 20)
+        let runner = TrialRunner(fixture: try #require(URL(string: "baseline")), manifest: scratch.sealed.data,
+                                 trustedDigest: scratch.sealed.digest,
+                                 workspaceRoot: try #require(URL(string: "workspaces")))
+        #expect(chdir(elsewhere.path) == 0)
+
+        let manifest = scratch.sealed.manifest
+        let sealed = try Fixture.seal(writer, as: FixtureDescription(
+            fixtureID: manifest.fixtureID, origin: manifest.origin, schemaVersion: manifest.schemaVersion,
+            writer: manifest.writer, dataset: manifest.dataset, store: manifest.store,
+            expectedSnapshotDigest: manifest.expectedSnapshotDigest))
+        #expect(sealed.manifest.files.map(\.path) == ["Notes.store"])
+        #expect(throws: FixtureError.manifestInsideFixture) {
+            try sealed.writeManifest(to: scratch.root.appendingPathComponent("captured/manifest.json"))
+        }
+
+        let parent = try await runner.run { workspace in
+            workspace.directory.deletingLastPathComponent().deletingLastPathComponent()
+                .resolvingSymlinksInPath().path
+        }
+        #expect(parent == scratch.workspaces.resolvingSymlinksInPath().path)
+        try scratch.expectCleanAndIntact()
+    }
+}
+
 @Suite(.timeLimit(.minutes(1))) struct CleanupTests {
     @Test func thrownErrorCleansUp() async throws {
         let scratch = try Scratch()
@@ -387,6 +427,35 @@ private struct MigrationFailure: Error, Equatable {}
         }
         await #expect(throws: CancellationError.self) { try await trial.value }
         try scratch.expectCleanAndIntact()
+    }
+
+    @Test(arguments: [.nan, .infinity, -1] as [TimeInterval])
+    func invalidTimeoutIsRejectedBeforeLaunch(timeout: TimeInterval) async throws {
+        let scratch = try Scratch()
+        let error = await #expect(throws: TrialError.self) {
+            try await scratch.runner().run { workspace in
+                defer { #expect((try? contents(of: workspace.directory)) == scratch.original, "the child ran") }
+                try await workspace.run(shell, arguments: ["-c", "printf ran > Notes.store"], timeout: timeout)
+            }
+        }
+        guard case .invalidTimeout = error else {
+            Issue.record("unexpected error: \(String(describing: error))")
+            return
+        }
+        try scratch.expectCleanAndIntact()
+    }
+
+    /// A long timeout must not keep a finished child alive until it would have fired.
+    @Test func finishedChildIsReleasedBeforeItsTimeout() async throws {
+        weak var released: ChildProcess?
+        do {
+            let child = ChildProcess()
+            released = child
+            try await child.run(shell, arguments: ["-c", ":"], environment: [:],
+                                in: FileManager.default.temporaryDirectory, timeout: 600)
+        }
+        for _ in 0..<500 where released != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(released == nil)
     }
 
     @Test func missingExecutableCleansUp() async throws {
