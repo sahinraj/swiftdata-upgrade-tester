@@ -826,6 +826,7 @@ h3 {
 }
 
 .error-item {
+  min-width: 0;
   padding: 0.7rem 0.85rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);

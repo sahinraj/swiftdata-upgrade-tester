@@ -267,6 +267,14 @@
       badgeClass: 'warn',
       diag: 'FixtureError.writerStillOpen("Notes.store")',
       explain: 'Checks non-destructive POSIX record locks before hashing and runs a second full inventory pass to reject active writers.'
+    },
+    {
+      label: 'Trial workspace nested inside fixture',
+      layer: 'TrialRunner.destination (realpath + stat)',
+      badge: 'REFUSED',
+      badgeClass: 'warn',
+      diag: 'TrialError.destinationInsideFixture',
+      explain: 'Compares (st_dev, st_ino) identity after realpath so symlinks, aliases, and letter case cannot hide a workspace root inside the sealed original.'
     }
   ];
 
@@ -303,7 +311,7 @@
     selectTamper(0);
   }
 
-  /* ---------- FixtureError Catalog ---------- */
+  /* ---------- FixtureError & TrialError Catalog ---------- */
   const errorCatalog = {
     writer: [
       ['case directoryNotEmpty', 'Target directory must start completely empty before launching the writer.'],
@@ -333,6 +341,18 @@
       ['case missing(String)', 'A file recorded in the sealed manifest is absent from disk.'],
       ['case unexpected(String)', 'An unrecorded file appeared inside the fixture directory.'],
       ['case changed(String)', 'File byte count or SHA-256 digest no longer matches the manifest.']
+    ],
+    trial: [
+      ['case destinationUnavailable', 'workspaceRoot could not be resolved or the unique trial folder could not be created.'],
+      ['case destinationInsideFixture', 'workspaceRoot resolves to the fixture directory or anywhere inside it.'],
+      ['case copyFailed', 'Copying the sealed fixture into the disposable workspace threw an error.'],
+      ['case copyRejected(FixtureError)', 'The freshly copied workspace failed Fixture.verify before migration started.'],
+      ['case childNotLaunched', 'TrialWorkspace.run could not launch the child executable.'],
+      ['case childFailed(status: Int32)', 'The child migration process exited with a non-zero status code.'],
+      ['case childCrashed(signal: Int32)', 'The child migration process terminated by signal.'],
+      ['case childTimedOut', 'Child exceeded timeout and was killed via SIGKILL.'],
+      ['case fixtureChanged(FixtureError, migrationError:)', 'Original fixture no longer matched its seal after the trial; quarantine it.'],
+      ['case workspaceNotRemoved(migrationError:)', 'Cleanup was attempted but failed, so the temporary workspace may still be on disk.']
     ]
   };
 
