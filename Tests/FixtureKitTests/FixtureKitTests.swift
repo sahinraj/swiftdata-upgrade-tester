@@ -86,6 +86,28 @@ private final class Scratch {
         #expect(throws: FixtureError.writerFailed(status: 3)) { try scratch.seal(writeStore + "\nexit 3") }
     }
 
+    @Test func crashedWriterIsNotReportedAsAnExitStatus() throws {
+        #expect(throws: FixtureError.writerCrashed(signal: SIGKILL)) { try Scratch().seal("kill -KILL $$") }
+        #expect(throws: FixtureError.writerFailed(status: SIGKILL)) { try Scratch().seal("exit \(SIGKILL)") }
+    }
+
+    @Test(arguments: [.nan, .infinity, -1] as [TimeInterval])
+    func invalidTimeoutIsRejectedBeforeLaunch(timeout: TimeInterval) throws {
+        let scratch = try Scratch()
+        #expect(throws: FixtureError.invalidTimeout) {
+            try Fixture.runWriter(shell, arguments: ["-c", writeStore], in: scratch.data, timeout: timeout)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: scratch.data.path) == [])
+    }
+
+    @Test func writerThatIgnoresTerminationIsKilled() throws {
+        let scratch = try Scratch()
+        #expect(throws: FixtureError.writerTimedOut) {
+            try Fixture.runWriter(shell, arguments: ["-c", "trap '' TERM; while :; do sleep 0.1; done"],
+                                  in: scratch.data, timeout: 0.5)
+        }
+    }
+
     @Test func writerNeedsARealDirectory() throws {
         let scratch = try Scratch()
         let alias = scratch.root.appendingPathComponent("alias")
@@ -454,5 +476,46 @@ private final class Scratch {
         #expect(throws: FixtureError.invalidField("files.bytes")) {
             try scratch.verify(editing: sealed) { $0.files[0].bytes = -1 }
         }
+    }
+}
+
+@Suite struct SupervisedProcessTests {
+    private func launch(_ script: String) throws -> SupervisedProcess {
+        try SupervisedProcess(launching: shell, arguments: ["-c", script], environment: [:],
+                              in: FileManager.default.temporaryDirectory)
+    }
+
+    @Test func exitStatusAndSignalAreDistinct() throws {
+        #expect(try launch("exit 0").wait() == .status(0))
+        #expect(try launch("exit 255").wait() == .status(255))
+        #expect(try launch("kill -KILL $$").wait() == .signal(SIGKILL))
+    }
+
+    /// After reaping, the identifier may belong to another process.
+    @Test func reapedChildIsNeverSignalled() throws {
+        let process = try launch(":")
+        #expect(process.wait() == .status(0))
+        #expect(!process.send(0))
+    }
+
+    /// Threads that belong to a pool often block signals, which a child would otherwise inherit.
+    @Test func childDoesNotInheritBlockedSignals() throws {
+        var blocked = sigset_t(), previous = sigset_t()
+        sigemptyset(&blocked)
+        sigaddset(&blocked, SIGTERM)
+        #expect(pthread_sigmask(SIG_BLOCK, &blocked, &previous) == 0)
+        defer { pthread_sigmask(SIG_SETMASK, &previous, nil) }
+        let process = try launch("exec sleep 5")
+        #expect(process.send(SIGTERM))
+        #expect(process.wait() == .signal(SIGTERM))
+    }
+
+    @Test func childGetsOnlyTheGivenEnvironmentAndDirectory() throws {
+        let scratch = try Scratch()
+        let process = try SupervisedProcess(
+            launching: shell, arguments: ["-c", #"[ "$GIVEN" = yes ] && [ -z "$HOME" ] && : > here"#],
+            environment: ["GIVEN": "yes"], in: scratch.data)
+        #expect(process.wait() == .status(0))
+        #expect(FileManager.default.fileExists(atPath: scratch.file("here").path))
     }
 }

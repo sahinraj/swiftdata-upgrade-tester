@@ -389,6 +389,35 @@ private struct MigrationFailure: Error, Equatable {}
         try scratch.expectCleanAndIntact()
     }
 
+    @Test(arguments: [.nan, .infinity, -1] as [TimeInterval])
+    func invalidTimeoutIsRejectedBeforeLaunch(timeout: TimeInterval) async throws {
+        let scratch = try Scratch()
+        let error = await #expect(throws: TrialError.self) {
+            try await scratch.runner().run { workspace in
+                defer { #expect((try? contents(of: workspace.directory)) == scratch.original, "the child ran") }
+                try await workspace.run(shell, arguments: ["-c", "printf ran > Notes.store"], timeout: timeout)
+            }
+        }
+        guard case .invalidTimeout = error else {
+            Issue.record("unexpected error: \(String(describing: error))")
+            return
+        }
+        try scratch.expectCleanAndIntact()
+    }
+
+    /// A long timeout must not keep a finished child alive until it would have fired.
+    @Test func finishedChildIsReleasedBeforeItsTimeout() async throws {
+        weak var released: ChildProcess?
+        do {
+            let child = ChildProcess()
+            released = child
+            try await child.run(shell, arguments: ["-c", ":"], environment: [:],
+                                in: FileManager.default.temporaryDirectory, timeout: 600)
+        }
+        for _ in 0..<500 where released != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(released == nil)
+    }
+
     @Test func missingExecutableCleansUp() async throws {
         let scratch = try Scratch()
         let error = await #expect(throws: TrialError.self) {

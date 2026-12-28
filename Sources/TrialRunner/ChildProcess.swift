@@ -1,3 +1,4 @@
+import FixtureKit
 import Foundation
 
 /// A single supervised child. Whatever ends the wait, the child has exited by the time `run` returns.
@@ -6,35 +7,22 @@ final class ChildProcess: @unchecked Sendable {
 
     // `lock` guards these because cancellation, the timer and the exit arrive on different threads.
     private let lock = NSLock()
-    private var identifier: pid_t?
-    private var exited = false
+    private var process: SupervisedProcess?
     private var stop: Stop?
 
     func run(_ executable: URL, arguments: [String], environment: [String: String],
              in directory: URL, timeout: TimeInterval) async throws {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = arguments
-        process.environment = environment
-        process.currentDirectoryURL = directory
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-
-        let (reason, status) = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                process.terminationHandler = { process in
-                    self.finished()
-                    continuation.resume(returning: (process.terminationReason, process.terminationStatus))
-                }
-                do {
-                    try process.run()
-                } catch {
-                    continuation.resume(throwing: TrialError.childNotLaunched)
-                    return
-                }
-                started(process.processIdentifier)
-                DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { self.kill(for: .timedOut) }
+        guard SupervisedProcess.isValid(timeout: timeout) else { throw TrialError.invalidTimeout }
+        let exit = try await withTaskCancellationHandler {
+            guard let process = try? SupervisedProcess(launching: executable, arguments: arguments,
+                                                       environment: environment, in: directory) else {
+                throw TrialError.childNotLaunched
+            }
+            started(process)
+            process.schedule(after: timeout) { [weak self] in self?.kill(for: .timedOut) }
+            return await withCheckedContinuation { continuation in
+                // Waiting blocks, so it gets its own thread instead of one from a shared pool.
+                Thread.detachNewThread { continuation.resume(returning: process.wait()) }
             }
         } onCancel: {
             kill(for: .cancelled)
@@ -45,33 +33,28 @@ final class ChildProcess: @unchecked Sendable {
         case .timedOut: throw TrialError.childTimedOut
         case nil: break
         }
-        guard reason == .exit else { throw TrialError.childCrashed(signal: status) }
-        guard status == 0 else { throw TrialError.childFailed(status: status) }
-    }
-
-    private func started(_ identifier: pid_t) {
-        lock.withLock {
-            self.identifier = identifier
-            // Cancellation can arrive before there is a process to kill.
-            if stop != nil { killIfRunning() }
+        switch exit {
+        case .status(0): break
+        case .status(let status): throw TrialError.childFailed(status: status)
+        case .signal(let signal): throw TrialError.childCrashed(signal: signal)
         }
     }
 
-    private func finished() {
-        lock.withLock { exited = true }
+    private func started(_ process: SupervisedProcess) {
+        lock.withLock {
+            self.process = process
+            // Cancellation can arrive before there is a process to kill.
+            if stop != nil { process.send(SIGKILL) }
+        }
     }
 
     /// Uses SIGKILL because the store being abandoned is a disposable copy.
     private func kill(for reason: Stop) {
         lock.withLock {
-            guard !exited, stop == nil else { return }
+            guard stop == nil else { return }
+            // A child that has already been reaped finished on its own, so its result stands.
+            if let process, !process.send(SIGKILL) { return }
             stop = reason
-            killIfRunning()
         }
-    }
-
-    private func killIfRunning() {
-        guard let identifier, !exited else { return }
-        _ = Foundation.kill(identifier, SIGKILL)
     }
 }

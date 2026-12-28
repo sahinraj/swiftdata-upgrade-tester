@@ -54,29 +54,23 @@ public enum Fixture {
     /// because it could contain record values. The directory is left in place on failure.
     public static func runWriter(_ executable: URL, arguments: [String], environment: [String: String] = [:],
                                  in directory: URL, timeout: TimeInterval) throws -> CompletedWriter {
+        guard SupervisedProcess.isValid(timeout: timeout) else { throw FixtureError.invalidTimeout }
         guard try Inventory.isEmpty(directory) else { throw FixtureError.directoryNotEmpty }
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = arguments
-        process.environment = environment
-        process.currentDirectoryURL = directory
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        let exited = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in exited.signal() }
-        try process.run()
 
-        guard exited.wait(timeout: .now() + timeout) == .success else {
-            process.terminate()
-            if exited.wait(timeout: .now() + 2) == .timedOut {
-                kill(process.processIdentifier, SIGKILL)
-                exited.wait()
-            }
-            throw FixtureError.writerTimedOut
+        let process = try SupervisedProcess(launching: executable, arguments: arguments,
+                                            environment: environment, in: directory)
+        let timedOut = DispatchSemaphore(value: 0)
+        process.schedule(after: timeout) { [weak process] in
+            if process?.send(SIGTERM) == true { timedOut.signal() }
         }
-        guard process.terminationReason == .exit, process.terminationStatus == 0 else {
-            throw FixtureError.writerFailed(status: process.terminationStatus)
+        process.schedule(after: timeout + 2) { [weak process] in process?.send(SIGKILL) }
+        let exit = process.wait()
+
+        guard timedOut.wait(timeout: .now()) == .timedOut else { throw FixtureError.writerTimedOut }
+        switch exit {
+        case .status(0): break
+        case .status(let status): throw FixtureError.writerFailed(status: status)
+        case .signal(let signal): throw FixtureError.writerCrashed(signal: signal)
         }
         return CompletedWriter(directory: directory)
     }
