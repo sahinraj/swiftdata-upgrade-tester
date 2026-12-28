@@ -16,6 +16,8 @@ let package = Package(
         .target(name: "TrialRunner", dependencies: ["FixtureKit"]),
         .testTarget(name: "TrialRunnerTests", dependencies: ["TrialRunner", "FixtureKit", "UpgradeProbe"]),
         .target(name: "InvariantKit"),
-        .testTarget(name: "InvariantKitTests", dependencies: ["InvariantKit"])
+        .testTarget(name: "InvariantKitTests", dependencies: ["InvariantKit"]),
+        .executableTarget(name: "ThreeVersions", dependencies: ["InvariantKit"], path: "Examples/ThreeVersions"),
+        .testTarget(name: "MatrixTests", dependencies: ["FixtureKit", "TrialRunner", "InvariantKit", "ThreeVersions"])
     ]
 )
