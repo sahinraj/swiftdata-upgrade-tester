@@ -29,8 +29,8 @@ extension Snapshot {
         return result
     }
 
-    private static func fieldDifferences(_ id: RecordID, _ expected: [String: FieldValue],
-                                         _ observed: [String: FieldValue],
+    private static func fieldDifferences(_ id: RecordID, _ expected: [PropertyName: FieldValue],
+                                         _ observed: [PropertyName: FieldValue],
                                          _ revealingValues: Bool) -> [Difference] {
         names(expected, observed).compactMap { name in
             let change: Difference.FieldChange
@@ -46,8 +46,8 @@ extension Snapshot {
         }
     }
 
-    private static func relationshipDifferences(_ id: RecordID, _ expected: [String: Relationship],
-                                                _ observed: [String: Relationship]) -> [Difference] {
+    private static func relationshipDifferences(_ id: RecordID, _ expected: [PropertyName: Relationship],
+                                                _ observed: [PropertyName: Relationship]) -> [Difference] {
         names(expected, observed).compactMap { name in
             let change: Difference.RelationshipChange?
             switch (expected[name], observed[name]) {
@@ -85,7 +85,8 @@ extension Snapshot {
         return missing.isEmpty && unexpected.isEmpty ? nil : .targets(missing: missing, unexpected: unexpected)
     }
 
-    private static func names<Value>(_ expected: [String: Value], _ observed: [String: Value]) -> [String] {
-        Set(expected.keys).union(observed.keys).sorted { $0.precedes($1) }
+    private static func names<Value>(_ expected: [PropertyName: Value],
+                                     _ observed: [PropertyName: Value]) -> [PropertyName] {
+        Set(expected.keys).union(observed.keys).sorted()
     }
 }

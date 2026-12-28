@@ -124,7 +124,7 @@ private func lines(_ expected: Snapshot, _ observed: Snapshot, revealingValues: 
         let names = ["author", "body", "color", "created", "flags", "pinned", "rank", "title"]
         func snapshot(_ value: Int64) -> Snapshot {
             Snapshot([LogicalRecord(Self.id, fields: Dictionary(
-                uniqueKeysWithValues: names.map { ($0, .integer(value)) }))])
+                uniqueKeysWithValues: names.map { (PropertyName($0), .integer(value)) }))])
         }
         #expect(lines(snapshot(1), snapshot(2)) == names.map { "field.changed: Note 42.\($0)" })
     }
@@ -224,6 +224,47 @@ private func lines(_ expected: Snapshot, _ observed: Snapshot, revealingValues: 
         #expect(throws: RenameError.nameInUse(RecordID("Note", 42), "folder")) {
             try original.renaming("title", to: "folder", in: "Note")
         }
+    }
+}
+
+/// Property names follow the same rule as identifiers and text: only identical UTF-8 is the same name.
+@Suite struct NameNormalizationTests {
+    private static let id = RecordID("Note", 42)
+    private let composed = Snapshot([LogicalRecord(id, fields: ["caf\u{E9}": .text("x")])])
+    private let decomposed = Snapshot([LogicalRecord(id, fields: ["cafe\u{301}": .text("x")])])
+
+    @Test func fieldNamesAreDifferentNames() {
+        #expect(lines(composed, decomposed) == [
+            #"field.unexpected: Note 42.cafe\u{0301}"#, #"field.missing: Note 42.caf\u{00E9}"#
+        ])
+        #expect(lines(composed, composed) == [])
+    }
+
+    @Test func relationshipNamesAreDifferentNames() {
+        let target = Relationship.one(RecordID("Folder", 7))
+        let expected = Snapshot([LogicalRecord(Self.id, relationships: ["caf\u{E9}": target])])
+        let observed = Snapshot([LogicalRecord(Self.id, relationships: ["cafe\u{301}": target])])
+        #expect(lines(expected, observed) == [
+            #"relationship.unexpected: Note 42.cafe\u{0301}"#, #"relationship.missing: Note 42.caf\u{00E9}"#
+        ])
+        #expect(lines(expected, expected) == [])
+    }
+
+    @Test func renameLeavesTheOtherNameAlone() throws {
+        #expect(try lines(decomposed.renaming("caf\u{E9}", to: "heading", in: "Note"), decomposed) == [])
+        #expect(try lines(decomposed.renaming("cafe\u{301}", to: "caf\u{E9}", in: "Note"), composed) == [])
+    }
+
+    @Test func renameNextToTheOtherNameKeepsBoth() throws {
+        let original = Snapshot([LogicalRecord(Self.id, fields: ["cafe\u{301}": .text("x"), "title": .text("y")])])
+        #expect(try lines(original.renaming("title", to: "caf\u{E9}", in: "Note"), original) == [
+            #"field.missing: Note 42.caf\u{00E9}"#, "field.unexpected: Note 42.title"
+        ])
+    }
+
+    @Test func differencesInDifferentNamesAreNotEqual() {
+        #expect(Difference.Kind.field("caf\u{E9}", .missing) != .field("cafe\u{301}", .missing))
+        #expect(RenameError.nameInUse(Self.id, "caf\u{E9}") != .nameInUse(Self.id, "cafe\u{301}"))
     }
 }
 

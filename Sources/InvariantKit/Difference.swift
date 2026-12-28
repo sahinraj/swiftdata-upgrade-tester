@@ -10,8 +10,8 @@ public struct Difference: Equatable, Sendable {
         case extraRecord
         /// The contents of a repeated record are not compared, because no copy is the right one.
         case duplicateRecord(copies: Int, in: Side)
-        case field(String, FieldChange)
-        case relationship(String, RelationshipChange)
+        case field(PropertyName, FieldChange)
+        case relationship(PropertyName, RelationshipChange)
     }
 
     public enum FieldChange: Sendable {
@@ -86,9 +86,9 @@ extension Difference: CustomStringConvertible {
         case .duplicateRecord(let copies, _):
             parts.append("\(copies) copies")
         case .field(let name, _):
-            parts[0] += ".\(name.escaped)"
+            parts[0] += ".\(name)"
         case .relationship(let name, let change):
-            parts[0] += ".\(name.escaped)"
+            parts[0] += ".\(name)"
             if case .targets(let missing, let unexpected) = change {
                 if !missing.isEmpty { parts.append("missing \(Self.list(missing))") }
                 if !unexpected.isEmpty { parts.append("unexpected \(Self.list(unexpected))") }
