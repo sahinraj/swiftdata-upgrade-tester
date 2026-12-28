@@ -320,7 +320,7 @@
       ['case writerCrashed(signal: Int32)', 'Writer was terminated by a signal.'],
       ['case writerTimedOut', 'Writer exceeded timeout; stopped via SIGTERM then SIGKILL.'],
       ['case writerStillOpen(String)', 'POSIX F_GETLK detected an active lock held on a captured file.'],
-      ['case changedDuringCapture', 'Second inventory pass differed from the first, proving concurrent writes.']
+      ['case changedDuringCapture', 'The fixture changed while it was being read: an entry was replaced after listing, or two passes differed.']
     ],
     manifest: [
       ['case untrustedManifest', 'Manifest SHA-256 did not match the caller-supplied trustedDigest.'],

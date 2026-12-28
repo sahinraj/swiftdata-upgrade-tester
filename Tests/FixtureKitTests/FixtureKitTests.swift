@@ -341,6 +341,33 @@ private final class Scratch {
         }
     }
 
+    /// Swift sees a slash followed by a combining mark as one character, which is not a slash.
+    @Test func directoryIsNotFollowedWhenAFileNameStartsWithACombiningMark() throws {
+        let scratch = try Scratch()
+        try scratch.seal("printf main > Notes.store; mkdir sub; printf x > sub/\u{301}f")
+        #expect(throws: FixtureError.changedDuringCapture) {
+            try files(in: scratch) {
+                let outside = scratch.root.appendingPathComponent("outside")
+                try FileManager.default.moveItem(at: scratch.file("sub"), to: outside)
+                try FileManager.default.createSymbolicLink(at: scratch.file("sub"), withDestinationURL: outside)
+            }
+        }
+    }
+
+    /// Some filesystems give the pipe the inode of the file it replaces, so identity alone is not enough.
+    @Test func emptyFileReplacedByAPipeIsRejected() throws {
+        for _ in 1...20 {
+            let scratch = try Scratch()
+            try scratch.seal("printf main > Notes.store; : > empty")
+            #expect(throws: FixtureError.changedDuringCapture) {
+                try files(in: scratch) {
+                    #expect(unlink(scratch.file("empty").path) == 0)
+                    #expect(mkfifo(scratch.file("empty").path, 0o600) == 0)
+                }
+            }
+        }
+    }
+
     /// The inventory keeps reading the directory it opened, not whatever now has its name.
     @Test func rootSwappedAfterListingIsNotFollowed() throws {
         let scratch = try Scratch()
@@ -390,7 +417,8 @@ private final class Scratch {
         }
     }
 
-    @Test(arguments: ["../outside", "/etc/hosts", "a/../b", "./a", "a//b", "a/", "", "a\\b", "a\u{0}b", "a\nb"])
+    @Test(arguments: ["../outside", "/etc/hosts", "a/../b", "./a", "a//b", "a/", "", "a\\b", "a\u{0}b", "a\nb",
+                      "../\u{301}outside", "a/../\u{301}b"])
     func pathTraversalIsRejected(path: String) throws {
         let scratch = try Scratch()
         let sealed = try scratch.seal()
@@ -521,6 +549,17 @@ private final class Scratch {
         }
         #expect(process.wait() == .signal(SIGTERM))
         #expect(recorded.wait(timeout: .now()) == .success)
+    }
+
+    /// A script that signals its whole group, as cleanup traps do, must not reach this process.
+    @Test func childHasItsOwnProcessGroup() throws {
+        let process = try launch("exec sleep 30")
+        let group = getpgid(process.identifier)
+        process.send(SIGKILL)
+        #expect(process.wait() == .signal(SIGKILL))
+        // Without its own group, the next child would end this test run.
+        try #require(group == process.identifier)
+        #expect(try launch("kill -TERM 0; sleep 30").wait() == .signal(SIGTERM))
     }
 
     /// Threads that belong to a pool often block signals, which a child would otherwise inherit.

@@ -162,7 +162,7 @@ struct Inventory {
     private func open(_ entry: Entry) throws -> (Int32, stat) {
         var parent = root
         defer { if parent != root { close(parent) } }
-        let parts = entry.path.split(separator: "/").map(String.init)
+        let parts = FixturePath.components(entry.path)
         for part in parts.dropLast() {
             // The file's own identity is checked below, so its directories need no separate check.
             let child = try Self.open(part, in: parent, flags: O_DIRECTORY, expecting: nil, path: entry.path).0
@@ -175,6 +175,8 @@ struct Inventory {
     private func hash(_ entry: Entry, rejectingOpenFiles: Bool) throws -> FixtureManifest.File {
         let (descriptor, status) = try open(entry)
         defer { close(descriptor) }
+        // A replacement can be given the inode of the file it replaced.
+        guard status.st_mode & S_IFMT == S_IFREG else { throw FixtureError.changedDuringCapture }
         guard status.st_nlink == 1 else { throw FixtureError.linkedEntry(entry.path) }
         if rejectingOpenFiles, try isLocked(descriptor, path: entry.path) {
             throw FixtureError.writerStillOpen(entry.path)

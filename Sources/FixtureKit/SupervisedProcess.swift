@@ -6,7 +6,8 @@ import Foundation
 /// an unrelated process. Here reaping and signalling share a lock: until `wait` reaps the child, its
 /// identifier still belongs to it.
 ///
-/// The child gets only the given environment, and its input and output are the null device. Call `wait`
+/// The child gets only the given environment and its own process group, and its input and output are the
+/// null device. Call `wait`
 /// exactly once, or the child is never reaped.
 package final class SupervisedProcess: @unchecked Sendable {
     package enum Exit: Equatable, Sendable {
@@ -14,7 +15,7 @@ package final class SupervisedProcess: @unchecked Sendable {
         case signal(Int32)
     }
 
-    private let identifier: pid_t
+    let identifier: pid_t
     // `lock` guards these because timers, cancellation and the exit arrive on different threads.
     private let lock = NSLock()
     private var reaped = false
@@ -104,7 +105,9 @@ package final class SupervisedProcess: @unchecked Sendable {
         sigdelset(&signals, SIGKILL)
         sigdelset(&signals, SIGSTOP)
         try check(posix_spawnattr_setsigdefault(&attributes, &signals))
-        var flags = POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF
+        // Scripts signal their whole group to clean up, which must not include this process.
+        try check(posix_spawnattr_setpgroup(&attributes, 0))
+        var flags = POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP
         #if canImport(Darwin)
         // Keeps descriptors opened elsewhere in this process out of the child.
         flags |= POSIX_SPAWN_CLOEXEC_DEFAULT
