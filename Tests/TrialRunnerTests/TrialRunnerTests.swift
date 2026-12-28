@@ -278,10 +278,10 @@ private struct MigrationFailure: Error, Equatable {}
 
         #expect(chdir(scratch.root.path) == 0)
         let writer = try Fixture.runWriter(shell, arguments: ["-c", "printf main > Notes.store"],
-                                           in: #require(URL(string: "file:captured")), timeout: 20)
-        let runner = TrialRunner(fixture: scratch.fixture, manifest: scratch.sealed.data,
+                                           in: #require(URL(string: "captured")), timeout: 20)
+        let runner = TrialRunner(fixture: try #require(URL(string: "baseline")), manifest: scratch.sealed.data,
                                  trustedDigest: scratch.sealed.digest,
-                                 workspaceRoot: try #require(URL(string: "file:workspaces")))
+                                 workspaceRoot: try #require(URL(string: "workspaces")))
         #expect(chdir(elsewhere.path) == 0)
 
         let manifest = scratch.sealed.manifest

@@ -28,12 +28,11 @@ public struct TrialRunner: Sendable {
     /// Lets tests damage or interrupt the copy.
     init(fixture: URL, manifest: Data, trustedDigest: String, limits: FixtureLimits = .init(),
          workspaceRoot: URL, copy: @escaping Copy) {
-        self.fixture = fixture.standardizedFileURL
+        self.fixture = fixture.pinnedToCurrentDirectory
         self.manifest = manifest
         self.trustedDigest = trustedDigest
         self.limits = limits
-        // A relative URL would otherwise follow later changes of the working directory.
-        self.workspaceRoot = workspaceRoot.standardizedFileURL
+        self.workspaceRoot = workspaceRoot.pinnedToCurrentDirectory
         self.copy = copy
     }
 
