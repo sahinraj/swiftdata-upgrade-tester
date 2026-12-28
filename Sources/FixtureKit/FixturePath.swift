@@ -2,8 +2,15 @@ import Foundation
 
 /// Rules for fixture-relative paths. A valid path stays inside the fixture on any filesystem.
 enum FixturePath {
+    /// Splits on the slash byte, as the filesystem does. Swift joins a slash and a following combining mark
+    /// into one character, so splitting the string itself would miss that slash.
+    static func components(_ path: String) -> [String] {
+        path.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
+            .map { String(decoding: $0, as: UTF8.self) }
+    }
+
     static func validate(_ path: String, limits: FixtureLimits) throws {
-        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        let parts = components(path)
         guard path.utf8.count <= 1_024,
               parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
               path.unicodeScalars.allSatisfy({ $0.value >= 32 && $0.value != 127 && $0 != "\\" }) else {
