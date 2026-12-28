@@ -105,7 +105,10 @@ private final class Scratch {
         holder.standardInput = input
         holder.standardOutput = output
         try holder.run()
-        defer { holder.terminate() }
+        defer {
+            if holder.isRunning { holder.terminate() }
+            holder.waitUntilExit()
+        }
         input.fileHandleForWriting.write(Data("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE demo(id INTEGER);
