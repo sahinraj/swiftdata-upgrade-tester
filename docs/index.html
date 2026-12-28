@@ -123,8 +123,8 @@
           <div class="prop-label">Cold-reopen checks executed in separate processes on the clean trial copy</div>
         </div>
         <div>
-          <div class="prop-val">80</div>
-          <div class="prop-label">Swift Testing declarations across <code>FixtureKitTests</code> (30), <code>TrialRunnerTests</code> (23) &amp; <code>InvariantKitTests</code> (27)</div>
+          <div class="prop-val">103</div>
+          <div class="prop-label">Swift Testing declarations across <code>FixtureKitTests</code> (45), <code>TrialRunnerTests</code> (26) &amp; <code>InvariantKitTests</code> (32)</div>
         </div>
         <div>
           <div class="prop-val">0</div>
@@ -291,10 +291,11 @@
     <section id="fixturekit" class="section" data-reveal>
       <div class="container">
         <div class="section-header">
-          <p class="eyebrow">FixtureKit &amp; TrialRunner Libraries</p>
+          <p class="eyebrow">FixtureKit, TrialRunner &amp; InvariantKit Libraries</p>
           <h2>Hardened capture and trials on verified copies in Swift 6.</h2>
           <p>
-            Exported as <code>FixtureKit</code> and <code>TrialRunner</code> in <code>Package.swift</code>.
+            Exported as <code>FixtureKit</code>, <code>TrialRunner</code> and <code>InvariantKit</code> in
+            <code>Package.swift</code>.
             Every walk refuses unsafe paths, links, special files, and oversized trees before reading
             a byte. <code>TrialRunner</code> hands trusted migration code a verified copy, then tries to
             remove that copy. It is not a sandbox; see the
@@ -312,7 +313,7 @@
               <code>SIGTERM</code> then <code>SIGKILL</code> on timeout, and returns an unforgeable
               <code>CompletedWriter</code> token.
             </p>
-            <div class="api-meta">Sources/FixtureKit/Fixture.swift · private init on CompletedWriter</div>
+            <div class="api-meta">Sources/FixtureKit/Fixture.swift · internal memberwise init on CompletedWriter</div>
           </div>
           <div class="api-card">
             <span class="api-sig">Fixture.seal(_:as:limits:)</span>
@@ -371,15 +372,37 @@
             </p>
             <div class="api-meta">Sources/TrialRunner/ChildProcess.swift · TrialWorkspace.swift</div>
           </div>
+          <div class="api-card">
+            <span class="api-sig">Snapshot.compare(expected:observed:revealingValues:)</span>
+            <h3>Comparison by stable ID</h3>
+            <p>
+              Matches records by business key and reports missing, extra, and duplicate records, changed
+              fields, and lost or wrong relationships in an order that does not depend on fetch order.
+              Field values stay out of the output unless requested. It compares plain values; reading a
+              SwiftData store into a snapshot is not built yet.
+            </p>
+            <div class="api-meta">Sources/InvariantKit/Comparison.swift · Difference.swift</div>
+          </div>
+          <div class="api-card">
+            <span class="api-sig">Snapshot.renaming(_:to:in:)</span>
+            <h3>Intentional renames, stated up front</h3>
+            <p>
+              Applies one named field or relationship rename to the expected snapshot. Every value and
+              link must still survive, and anything the rule does not name is compared as usual. A rename
+              that would overwrite another property throws <code>RenameError</code>.
+            </p>
+            <div class="api-meta">Sources/InvariantKit/Snapshot.swift · exact UTF-8 names</div>
+          </div>
         </div>
 
         <div class="error-catalog">
-          <div class="error-tabs" role="tablist" aria-label="FixtureError and TrialError categories">
-            <button class="error-tab" type="button" role="tab" data-errcat="writer" aria-selected="true">Writer (5)</button>
+          <div class="error-tabs" role="tablist" aria-label="FixtureError, TrialError and RenameError categories">
+            <button class="error-tab" type="button" role="tab" data-errcat="writer" aria-selected="true">Writer (7)</button>
             <button class="error-tab" type="button" role="tab" data-errcat="manifest" aria-selected="false">Manifest (6)</button>
             <button class="error-tab" type="button" role="tab" data-errcat="directory" aria-selected="false">Directory (7)</button>
             <button class="error-tab" type="button" role="tab" data-errcat="diff" aria-selected="false">InventoryDifference (3)</button>
-            <button class="error-tab" type="button" role="tab" data-errcat="trial" aria-selected="false">TrialError (10)</button>
+            <button class="error-tab" type="button" role="tab" data-errcat="trial" aria-selected="false">TrialError (11)</button>
+            <button class="error-tab" type="button" role="tab" data-errcat="rename" aria-selected="false">RenameError (1)</button>
           </div>
           <div class="error-list" id="error-list"></div>
         </div>
@@ -414,7 +437,7 @@
             <div class="cmd-head">
               <div>
                 <h3>Swift Testing suites</h3>
-                <span>80 cases: FixtureKitTests (30), TrialRunnerTests (23) &amp; InvariantKitTests (27)</span>
+                <span>103 tests: FixtureKitTests (45), TrialRunnerTests (26) &amp; InvariantKitTests (32)</span>
               </div>
               <button class="copy-btn" type="button" data-copy="cmd-test">Copy</button>
             </div>
@@ -491,7 +514,7 @@
               </tr>
               <tr>
                 <td>0.2 Validation</td>
-                <td><span class="pill warn">Planned</span></td>
+                <td><span class="pill pass">InvariantKit</span></td>
                 <td>Stable logical IDs, duplicate, missing, extra, mismatched field, and lost relationship diagnostics.</td>
               </tr>
               <tr>
