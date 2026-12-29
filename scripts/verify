@@ -6,7 +6,7 @@ scripts/test-integrity
 swift build --build-tests
 # swift test also succeeds when it finds nothing, so require every suite to be registered.
 tests=$(swift test list --skip-build)
-for suite in FixtureKitTests TrialRunnerTests InvariantKitTests
+for suite in FixtureKitTests TrialRunnerTests InvariantKitTests MatrixTests
 do
     if ! printf '%s\n' "$tests" | grep "^$suite\." > /dev/null; then
         echo "$suite is not registered" >&2
