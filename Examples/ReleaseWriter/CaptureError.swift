@@ -11,6 +11,7 @@ enum CaptureError: Error, Equatable {
     case destinationInsideGit
     case destinationExists
     case toolFailed(String)
+    case toolTimedOut(String)
 
     // Replay
     /// The archive is genuine but comes from another release. Names the field that differs.

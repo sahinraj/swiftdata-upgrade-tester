@@ -6,7 +6,8 @@ import Foundation
 /// This runs code from the tag, so use it only with a repository you trust.
 enum Capture {
     static func run(tag: String, of repository: URL, schema: Int, expected: Data,
-                    to archive: Archive) throws -> (release: Release, digest: String) {
+                    to archive: Archive, swift: String = "/usr/bin/swift",
+                    buildTimeout: TimeInterval = 300) throws -> (release: Release, digest: String) {
         try archive.checkDestination()
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("Release-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false,
@@ -15,7 +16,14 @@ enum Capture {
 
         let source = work.appendingPathComponent("source")
         let release = try checkOut(tag, of: repository, into: source)
-        let writer = try build("ThreeVersions", in: source, products: work.appendingPathComponent("build"))
+        let products = work.appendingPathComponent("build")
+        do {
+            try Tool.run(swift, ["build", "--package-path", source.path, "--scratch-path", products.path,
+                                 "--configuration", "release", "--product", "ThreeVersions"], timeout: buildTimeout)
+        } catch CaptureError.toolFailed {
+            throw CaptureError.buildFailed
+        }
+        let writer = products.appendingPathComponent("release/ThreeVersions")
         let xcode = try Tool.run("/usr/bin/xcodebuild", ["-version"])
         let description = FixtureDescription(
             fixtureID: "three-versions-\(tag)-schema-\(schema)-macos-small-r1", origin: "synthetic",
@@ -48,7 +56,7 @@ enum Capture {
         let commit: String
         do {
             commit = try Tool.git("rev-parse", "--verify", "--quiet", "\(reference)^{commit}", in: repository)
-        } catch {
+        } catch CaptureError.toolFailed {
             throw CaptureError.notATag(tag)
         }
         try Tool.run("/usr/bin/git", ["init", "--quiet", source.path])
@@ -56,16 +64,6 @@ enum Capture {
         try Tool.git("checkout", "--quiet", "--detach", "FETCH_HEAD", in: source)
         guard try Tool.git("rev-parse", "HEAD", in: source) == commit else { throw CaptureError.tagMoved(tag) }
         return Release(tag: tag, commit: commit)
-    }
-
-    private static func build(_ product: String, in source: URL, products: URL) throws -> URL {
-        do {
-            try Tool.run("/usr/bin/swift", ["build", "--package-path", source.path, "--scratch-path", products.path,
-                                            "--configuration", "release", "--product", product], timeout: 300)
-        } catch {
-            throw CaptureError.buildFailed
-        }
-        return products.appendingPathComponent("release").appendingPathComponent(product)
     }
 
     /// Ignores layout and key order, so the specification can be formatted for people.
