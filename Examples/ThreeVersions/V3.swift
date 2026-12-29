@@ -18,7 +18,9 @@ enum V3: VersionedSchema {
 
     @Model final class Note {
         var code: Int
-        var heading: String
+        /// Keep the original name in every later version. Core Data matches this field by it, so without it
+        /// even stores written by V2 fail to open.
+        @Attribute(originalName: "title") var heading: String
         var body: String?
         /// Nil for a new note. Notes that existed before this version are given 1.
         var priority: Int?
