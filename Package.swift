@@ -26,6 +26,8 @@ let package = Package(
         ]),
         .target(name: "SimulatorHost", dependencies: ["FixtureKit"], path: "Examples/SimulatorHost",
                 exclude: ["App"]),
-        .testTarget(name: "SimulatorHostTests", dependencies: ["InvariantKit", "ThreeVersions", "SimulatorHost"])
+        .testTarget(name: "SimulatorHostTests", dependencies: [
+            "FixtureKit", "InvariantKit", "ThreeVersions", "SimulatorHost"
+        ])
     ]
 )
