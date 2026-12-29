@@ -15,7 +15,7 @@ enum Capture {
 
         let source = work.appendingPathComponent("source")
         let release = try checkOut(tag, of: repository, into: source)
-        let writer = try build("ThreeVersions", in: source)
+        let writer = try build("ThreeVersions", in: source, products: work.appendingPathComponent("build"))
         let xcode = try Tool.run("/usr/bin/xcodebuild", ["-version"])
         let description = FixtureDescription(
             fixtureID: "three-versions-\(tag)-schema-\(schema)-macos-small-r1", origin: "synthetic",
@@ -58,15 +58,14 @@ enum Capture {
         return Release(tag: tag, commit: commit)
     }
 
-    private static func build(_ product: String, in source: URL) throws -> URL {
-        let arguments = ["build", "--package-path", source.path, "--configuration", "release"]
+    private static func build(_ product: String, in source: URL, products: URL) throws -> URL {
         do {
-            try Tool.run("/usr/bin/swift", arguments + ["--product", product], timeout: 300)
+            try Tool.run("/usr/bin/swift", ["build", "--package-path", source.path, "--scratch-path", products.path,
+                                            "--configuration", "release", "--product", product], timeout: 300)
         } catch {
             throw CaptureError.buildFailed
         }
-        let products = try Tool.run("/usr/bin/swift", arguments + ["--show-bin-path"])
-        return URL(fileURLWithPath: products).appendingPathComponent(product)
+        return products.appendingPathComponent("release").appendingPathComponent(product)
     }
 
     /// Ignores layout and key order, so the specification can be formatted for people.
