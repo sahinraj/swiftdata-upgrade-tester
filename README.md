@@ -66,7 +66,7 @@ then removes the old app before installing the new one, which must lose the data
 SIMULATOR_TESTS=1 swift test --filter InPlaceUpgradeTests
 ```
 
-This needs an iOS runtime from Xcode and took ten minutes on GitHub's Intel runner, so a plain
+This needs an iOS runtime from Xcode and took 7 to 14 minutes on GitHub's Intel runner, so a plain
 `swift test` and `scripts/verify` skip it. The simulator lives in a temporary device set and is
 deleted afterwards. Your own simulators are not touched.
 

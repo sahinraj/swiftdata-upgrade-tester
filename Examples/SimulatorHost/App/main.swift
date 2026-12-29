@@ -3,7 +3,8 @@ import UIKit
 /// One build of the sample app. The old build only knows how to be version 1, the new one is version 3.
 ///
 /// It runs the operation named by its first argument and writes what it can read, or the error, to the
-/// file its second argument names, plus an extension. Then it keeps running, as an app does, until something terminates it.
+/// file its second argument names, plus an extension. Then it keeps running, as an app does, until something
+/// terminates it.
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
