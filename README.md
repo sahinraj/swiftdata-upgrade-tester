@@ -40,9 +40,23 @@ it out, even stores written by V2 failed to open on macOS 15.
 V1 and V2 are frozen. A test checks their digests, so change the app by adding a version.
 Run only the matrix with `swift test --filter MatrixTests`.
 
-Use only the supplied synthetic demos. Release-build capture, custom adapters, simulator
-upgrade paths and larger test matrices are planned work. This preview
-uses a macOS Swift package with CloudKit disabled.
+## Stores from an older release
+
+`Examples/ReleaseWriter` builds the example app as it was at a Git tag, lets that build write
+synthetic data, and archives the sealed store. The archive can be replayed later, even if the
+tag no longer builds or is gone.
+
+```sh
+swift run ReleaseWriter capture <repository> <tag> 1 Examples/ReleaseWriter/ExpectedV1.json <new archive>
+swift run ReleaseWriter verify <archive> <manifest digest> <tag> <commit>
+```
+
+`capture` prints the tag, the commit and the manifest digest. Keep them away from the archive,
+because `verify` needs them to detect a swapped or edited one. Archives can't be created inside
+a Git working tree. Capturing runs code from the tag, so use only a repository you trust.
+
+Use only the supplied synthetic demos. Custom adapters, simulator upgrade paths and larger test
+matrices are planned work. This preview uses a macOS Swift package with CloudKit disabled.
 
 [Project website](https://sahinraj.github.io/swiftdata-upgrade-tester/) · [Engineering plan](docs/PLAN.md) · [Developer instructions](AGENTS.md) · [Security](SECURITY.md)
 
