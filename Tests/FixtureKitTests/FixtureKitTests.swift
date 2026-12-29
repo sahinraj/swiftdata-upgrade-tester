@@ -518,6 +518,15 @@ private final class Scratch {
     }
 }
 
+private final class Signals: @unchecked Sendable {
+    private let lock = NSLock()
+    private var sent: [(target: pid_t, reserved: Bool)] = []
+
+    func add(_ target: pid_t, whileReserved reserved: Bool) { lock.withLock { sent.append((target, reserved)) } }
+    var targets: [pid_t] { lock.withLock { sent.map(\.target) } }
+    var allReserved: Bool { lock.withLock { sent.allSatisfy(\.reserved) } }
+}
+
 @Suite struct SupervisedProcessTests {
     private func launch(_ script: String) throws -> SupervisedProcess {
         try SupervisedProcess(launching: shell, arguments: ["-c", script], environment: [:],
@@ -560,6 +569,32 @@ private final class Scratch {
         // Without its own group, the next child would end this test run.
         try #require(group == process.identifier)
         #expect(try launch("kill -TERM 0; sleep 30").wait() == .signal(SIGTERM))
+    }
+
+    /// A process that a tool started can exit after it is found, and an unrelated process can then get its
+    /// identifier. Here that has already happened when cleanup looks at the list.
+    @Test func cleanupNeverSignalsAProcessThatTookOverAnIdentifier() throws {
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent("Output-\(UUID().uuidString)")
+        try Data().write(to: output)
+        defer { try? FileManager.default.removeItem(at: output) }
+        let replacement = try launch("exec sleep 30")
+        let signals = Signals()
+        let tool = try SupervisedProcess(
+            launching: shell, arguments: ["-c", "exit 0"], environment: [:],
+            in: FileManager.default.temporaryDirectory, mode: .tool(output: output),
+            system: ProcessSystem(signal: { target, signal in
+                // The tool's own identifier must still be taken, or its group could be someone else's.
+                signals.add(target, whileReserved: kill(abs(target), 0) == 0)
+                return kill(target, signal)
+            }, session: { _ in [replacement.identifier] }))
+
+        #expect(tool.wait() == .status(0))
+        #expect(signals.targets == [-tool.identifier])
+        #expect(signals.allReserved)
+        #expect(tool.leftRunning == [replacement.identifier])
+        // The replacement still reacts to this, so nothing else ended it.
+        #expect(replacement.send(SIGTERM))
+        #expect(replacement.wait() == .signal(SIGTERM))
     }
 
     /// Threads that belong to a pool often block signals, which a child would otherwise inherit.

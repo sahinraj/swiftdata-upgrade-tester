@@ -2,31 +2,33 @@ import Foundation
 import Testing
 @testable import ReleaseWriter
 
-/// Starts a process that ignores SIGTERM in its own process group, as SwiftPM does with compilers, and
-/// waits until it is running. Each process writes its identifier into `directory`.
-private func startingDescendant(in directory: URL) -> String {
+/// Starts a process that ignores SIGTERM and waits until it is running. It writes its identifier into
+/// `directory` and ends by itself after a minute.
+private func starting(_ name: String, inOwnGroup: Bool = false, in directory: URL) -> String {
     """
-    /usr/bin/perl -e '$SIG{TERM} = "IGNORE"; setpgrp(0, 0); open(F, ">", $ARGV[0]); print F $$; close F; \
-    sleep 600' '\(directory.path)/descendant' &
-    while ! [ -s '\(directory.path)/descendant' ]; do sleep 0.01; done
+    /usr/bin/perl -e '$SIG{TERM} = "IGNORE"; setpgrp(0, 0) if $ARGV[1]; open(F, ">", $ARGV[0]); print F $$; \
+    close F; sleep 60' '\(directory.path)/\(name)' \(inOwnGroup ? 1 : 0) &
+    while ! [ -s '\(directory.path)/\(name)' ]; do sleep 0.01; done
     """
 }
 
-/// Checks that a process a script recorded is gone. Waits briefly, because the system reaps orphans.
-private func hasEnded(_ name: String, in directory: URL) throws -> Bool {
+private func identifier(_ name: String, in directory: URL) throws -> pid_t {
     let text = try String(contentsOf: directory.appendingPathComponent(name), encoding: .utf8)
-    let process = try #require(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+    return try #require(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+}
+
+/// Waits briefly, because the system reaps orphans.
+private func hasEnded(_ process: pid_t) -> Bool {
     for _ in 0..<200 {
         if kill(process, 0) == -1, errno == ESRCH { return true }
         usleep(10_000)
     }
-    kill(process, SIGKILL)
     return false
 }
 
 @Suite struct ToolTests {
-    /// Stands in for a build that hangs: neither the driver nor its compiler reacts to SIGTERM.
-    @Test func hungBuildIsStoppedWithEverythingItStarted() throws {
+    /// Stands in for a build that hangs: neither the driver nor what it started reacts to SIGTERM.
+    @Test func hungBuildIsStoppedAndStrayProcessesAreReported() throws {
         let scratch = try Scratch()
         let sample = try SampleRepository(in: scratch)
         let archives = scratch.url.appendingPathComponent("archives")
@@ -36,28 +38,46 @@ private func hasEnded(_ name: String, in directory: URL) throws -> Bool {
             #!/bin/sh
             trap '' TERM
             echo $$ > '\(scratch.url.path)/driver'
-            \(startingDescendant(in: scratch.url))
+            \(starting("helper", in: scratch.url))
+            \(starting("compiler", inOwnGroup: true, in: scratch.url))
             while :; do sleep 0.1; done
             """.utf8).write(to: swift)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: swift.path)
 
         let started = Date()
-        #expect(throws: CaptureError.toolTimedOut("swift")) {
+        #expect {
             try Capture.run(tag: "v1.0.0", of: sample.url, schema: 1, expected: Data(),
                             to: Archive(at: archives.appendingPathComponent("one")),
-                            swift: swift.path, buildTimeout: 2)
+                            swift: swift.path, buildTimeout: 3)
+        } throws: { error in
+            let compiler = try identifier("compiler", in: scratch.url)
+            return error as? CaptureError == .toolTimedOut("swift", leftRunning: [compiler])
         }
-        #expect(Date().timeIntervalSince(started) < 15)
-        #expect(try hasEnded("driver", in: scratch.url))
-        #expect(try hasEnded("descendant", in: scratch.url))
+        #expect(Date().timeIntervalSince(started) < 20)
+        let compiler = try identifier("compiler", in: scratch.url)
+        #expect(kill(compiler, SIGKILL) == 0, "It was signalled although the tool does not own it")
+        #expect(hasEnded(try identifier("driver", in: scratch.url)))
+        #expect(hasEnded(try identifier("helper", in: scratch.url)))
         #expect(try FileManager.default.contentsOfDirectory(atPath: archives.path) == [])
     }
 
-    @Test func descendantsDoNotOutliveAToolThatFinishes() throws {
+    @Test func groupDoesNotOutliveAToolThatFinishes() throws {
         let scratch = try Scratch()
-        let output = try Tool.run("/bin/sh", ["-c", startingDescendant(in: scratch.url) + "\necho done"])
+        let output = try Tool.run("/bin/sh", ["-c", starting("helper", in: scratch.url) + "\necho done"])
         #expect(output == "done")
-        #expect(try hasEnded("descendant", in: scratch.url))
+        #expect(hasEnded(try identifier("helper", in: scratch.url)))
+    }
+
+    @Test func toolThatLeavesAStrayProcessIsRefused() throws {
+        let scratch = try Scratch()
+        #expect {
+            try Tool.run("/bin/sh", ["-c", starting("compiler", inOwnGroup: true, in: scratch.url)])
+        } throws: { error in
+            let compiler = try identifier("compiler", in: scratch.url)
+            return error as? CaptureError == .toolLeftProcesses("sh", [compiler])
+        }
+        let compiler = try identifier("compiler", in: scratch.url)
+        #expect(kill(compiler, SIGKILL) == 0, "It was signalled although the tool does not own it")
     }
 
     @Test func failingToolIsNamed() throws {

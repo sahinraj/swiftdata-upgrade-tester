@@ -11,7 +11,10 @@ enum CaptureError: Error, Equatable {
     case destinationInsideGit
     case destinationExists
     case toolFailed(String)
-    case toolTimedOut(String)
+    /// `leftRunning` lists processes the tool started that could not be stopped safely.
+    case toolTimedOut(String, leftRunning: [Int32])
+    /// The tool ended by itself but left these processes running, so its result is not used.
+    case toolLeftProcesses(String, [Int32])
 
     // Replay
     /// The archive is genuine but comes from another release. Names the field that differs.
