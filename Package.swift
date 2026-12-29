@@ -18,6 +18,11 @@ let package = Package(
         .target(name: "InvariantKit"),
         .testTarget(name: "InvariantKitTests", dependencies: ["InvariantKit"]),
         .executableTarget(name: "ThreeVersions", dependencies: ["InvariantKit"], path: "Examples/ThreeVersions"),
-        .testTarget(name: "MatrixTests", dependencies: ["FixtureKit", "TrialRunner", "InvariantKit", "ThreeVersions"])
+        .testTarget(name: "MatrixTests", dependencies: ["FixtureKit", "TrialRunner", "InvariantKit", "ThreeVersions"]),
+        .executableTarget(name: "ReleaseWriter", dependencies: ["FixtureKit"], path: "Examples/ReleaseWriter",
+                          exclude: ["ExpectedV1.json"]),
+        .testTarget(name: "ReleaseWriterTests", dependencies: [
+            "FixtureKit", "TrialRunner", "InvariantKit", "ThreeVersions", "ReleaseWriter"
+        ])
     ]
 )
