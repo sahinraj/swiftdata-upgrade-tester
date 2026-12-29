@@ -1,0 +1,16 @@
+{"records": [
+  {"id": {"entity": "Folder", "key": "7"}, "fields": {"name": {"text": {"_0": "Work"}}},
+   "relationships": {"notes": {"unordered": {"_0": [{"entity": "Note", "key": "42"}, {"entity": "Note", "key": "45"}]}}}},
+  {"id": {"entity": "Folder", "key": "8"}, "fields": {"name": {"text": {"_0": "Home"}}},
+   "relationships": {"notes": {"unordered": {"_0": [{"entity": "Note", "key": "43"}]}}}},
+  {"id": {"entity": "Folder", "key": "9"}, "fields": {"name": {"text": {"_0": "Empty"}}},
+   "relationships": {"notes": {"unordered": {"_0": []}}}},
+  {"id": {"entity": "Note", "key": "42"}, "fields": {"title": {"text": {"_0": "Caf\u00e9"}}, "body": {"text": {"_0": "First"}}},
+   "relationships": {"folder": {"one": {"_0": {"entity": "Folder", "key": "7"}}}}},
+  {"id": {"entity": "Note", "key": "43"}, "fields": {"title": {"text": {"_0": "Caf\u00e9"}}, "body": {"null": {}}},
+   "relationships": {"folder": {"one": {"_0": {"entity": "Folder", "key": "8"}}}}},
+  {"id": {"entity": "Note", "key": "44"}, "fields": {"title": {"text": {"_0": ""}}, "body": {"text": {"_0": ""}}},
+   "relationships": {"folder": {"one": {}}}},
+  {"id": {"entity": "Note", "key": "45"}, "fields": {"title": {"text": {"_0": "Cafe\u0301"}}, "body": {"null": {}}},
+   "relationships": {"folder": {"one": {"_0": {"entity": "Folder", "key": "7"}}}}}
+]}
