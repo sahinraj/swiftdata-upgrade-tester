@@ -1,0 +1,37 @@
+name: Simulator
+# This takes about 15 minutes, so it is separate from Verify and only runs when its result could change.
+on:
+  pull_request:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/simulator.yml
+      - Package.swift
+      - Examples/**
+      - Sources/**
+      - Tests/SimulatorHostTests/**
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: simulator-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  update:
+    name: Simulator update
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      SIMULATOR_TESTS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          set -o pipefail
+          xcodebuild -version
+          swift test --filter SimulatorHostTests 2>&1 | tee "$RUNNER_TEMP/result.txt"
+          # swift test also succeeds when the test is skipped.
+          grep "Test updateKeepsTheStoreAndReinstallingLosesIt() passed" "$RUNNER_TEMP/result.txt"
