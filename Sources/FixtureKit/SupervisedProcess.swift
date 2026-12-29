@@ -6,16 +6,25 @@ import Foundation
 /// an unrelated process. Here reaping and signalling share a lock: until `wait` reaps the child, its
 /// identifier still belongs to it.
 ///
-/// The child gets only the given environment and its own process group, and its input and output are the
-/// null device. Call `wait`
-/// exactly once, or the child is never reaped.
+/// The child gets only the given environment and its own process group, and its input is the null device.
+/// Call `wait` exactly once, or the child is never reaped.
 package final class SupervisedProcess: @unchecked Sendable {
     package enum Exit: Equatable, Sendable {
         case status(Int32)
         case signal(Int32)
     }
 
+    /// What becomes of the child's output, and of processes it leaves behind.
+    package enum Mode: Sendable {
+        /// Discards everything the child prints. Processes it starts are its own business.
+        case isolated
+        /// For developer tools. Output goes to an existing file and errors to this process's own. `wait` ends
+        /// every process the tool started, even those in other process groups, as SwiftPM's compilers are.
+        case tool(output: URL)
+    }
+
     let identifier: pid_t
+    private let ownsSession: Bool
     // `lock` guards these because timers, cancellation and the exit arrive on different threads.
     private let lock = NSLock()
     private var reaped = false
@@ -25,9 +34,10 @@ package final class SupervisedProcess: @unchecked Sendable {
     package static func isValid(timeout: TimeInterval) -> Bool { timeout.isFinite && timeout >= 0 }
 
     package init(launching executable: URL, arguments: [String], environment: [String: String],
-                 in directory: URL) throws {
+                 in directory: URL, mode: Mode = .isolated) throws {
+        if case .tool = mode { ownsSession = true } else { ownsSession = false }
         identifier = try Self.spawn(executable.path, arguments: arguments, environment: environment,
-                                    in: directory.path)
+                                    in: directory.path, mode: mode)
     }
 
     /// Runs `action` after `delay` unless the child has been reaped by then.
@@ -61,6 +71,7 @@ package final class SupervisedProcess: @unchecked Sendable {
         // WNOWAIT leaves the child unreaped, so the lock is not held while blocked.
         var information = siginfo_t()
         _ = retryingInterruptedCall { waitid(P_PID, id_t(identifier), &information, WEXITED | WNOWAIT) }
+        if ownsSession { endSession() }
         return lock.withLock {
             var status: Int32 = 0
             let result = retryingInterruptedCall { waitpid(identifier, &status, 0) }
@@ -74,8 +85,39 @@ package final class SupervisedProcess: @unchecked Sendable {
         }
     }
 
+    /// Kills what is left of the child's session. The child must have exited but not been reaped: until then
+    /// the system cannot give its session identifier to anything else.
+    ///
+    /// These processes belong to other parents, so one could exit between the check and the signal. The two
+    /// calls are adjacent to keep that window as small as the system allows. A process that started a session
+    /// of its own is not found.
+    private func endSession() {
+        let deadline = Date(timeIntervalSinceNow: 2)
+        while true {
+            var found = false
+            for process in Self.allProcesses() where process != identifier && getsid(process) == identifier {
+                kill(process, SIGKILL)
+                found = true
+            }
+            // Another pass finds processes that were started during this one.
+            guard found, Date() < deadline else { return }
+            usleep(10_000)
+        }
+    }
+
+    private static func allProcesses() -> [pid_t] {
+        #if canImport(Darwin)
+        // Spare room, because processes can start between the two calls.
+        var processes = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 256)
+        let count = proc_listallpids(&processes, Int32(processes.count * MemoryLayout<pid_t>.stride))
+        return processes.prefix(max(0, Int(count))).filter { $0 > 0 }
+        #else
+        return ((try? FileManager.default.contentsOfDirectory(atPath: "/proc")) ?? []).compactMap { pid_t($0) }
+        #endif
+    }
+
     private static func spawn(_ path: String, arguments: [String], environment: [String: String],
-                              in directory: String) throws -> pid_t {
+                              in directory: String, mode: Mode) throws -> pid_t {
         func check(_ code: Int32) throws {
             guard code == 0 else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
         }
@@ -93,8 +135,14 @@ package final class SupervisedProcess: @unchecked Sendable {
 
         try check(posix_spawn_file_actions_addchdir_np(&actions, directory))
         try check(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0))
-        for descriptor in [STDOUT_FILENO, STDERR_FILENO] {
-            try check(posix_spawn_file_actions_addopen(&actions, descriptor, "/dev/null", O_WRONLY, 0))
+        switch mode {
+        case .isolated:
+            for descriptor in [STDOUT_FILENO, STDERR_FILENO] {
+                try check(posix_spawn_file_actions_addopen(&actions, descriptor, "/dev/null", O_WRONLY, 0))
+            }
+        case .tool(let output):
+            try check(posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, output.path, O_WRONLY, 0))
+            try check(posix_spawn_file_actions_adddup2(&actions, STDERR_FILENO, STDERR_FILENO))
         }
 
         // Dispatch and cooperative threads block signals, and a child would inherit that.
@@ -105,12 +153,23 @@ package final class SupervisedProcess: @unchecked Sendable {
         sigdelset(&signals, SIGKILL)
         sigdelset(&signals, SIGSTOP)
         try check(posix_spawnattr_setsigdefault(&attributes, &signals))
+        var flags = Int32(POSIX_SPAWN_SETSIGMASK) | Int32(POSIX_SPAWN_SETSIGDEF)
         // Scripts signal their whole group to clean up, which must not include this process.
-        try check(posix_spawnattr_setpgroup(&attributes, 0))
-        var flags = POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP
+        // A new session comes with a new group.
+        switch mode {
+        case .isolated:
+            try check(posix_spawnattr_setpgroup(&attributes, 0))
+            flags |= Int32(POSIX_SPAWN_SETPGROUP)
+        case .tool:
+            #if canImport(Darwin)
+            flags |= Int32(POSIX_SPAWN_SETSID)
+            #else
+            flags |= 0x80 // Glibc declares POSIX_SPAWN_SETSID only as a GNU extension, which Swift cannot see.
+            #endif
+        }
         #if canImport(Darwin)
         // Keeps descriptors opened elsewhere in this process out of the child.
-        flags |= POSIX_SPAWN_CLOEXEC_DEFAULT
+        flags |= Int32(POSIX_SPAWN_CLOEXEC_DEFAULT)
         #endif
         try check(posix_spawnattr_setflags(&attributes, Int16(flags)))
 
