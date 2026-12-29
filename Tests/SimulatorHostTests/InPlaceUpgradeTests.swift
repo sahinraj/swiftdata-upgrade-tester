@@ -5,7 +5,11 @@ import Testing
 @testable import SimulatorHost
 @testable import ThreeVersions
 
-@Suite(.timeLimit(.minutes(10))) struct InPlaceUpgradeTests {
+@Suite(
+    .enabled(if: ProcessInfo.processInfo.environment["SIMULATOR_TESTS"] == "1",
+             "Starting a new simulator takes minutes. Set SIMULATOR_TESTS=1 to run this."),
+    .timeLimit(.minutes(20))
+) struct InPlaceUpgradeTests {
     private let project = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 

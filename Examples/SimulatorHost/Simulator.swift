@@ -69,7 +69,8 @@ final class Simulator {
 
     /// Installs the app. If another build of it is present, this is an update.
     func install(_ app: HostApp) throws {
-        try simctl("install", device, app.bundle.path, timeout: 180)
+        // The first installation after a new simulator boots took 160 seconds on GitHub's Intel runner.
+        try simctl("install", device, app.bundle.path, timeout: 600)
     }
 
     func uninstall() throws { try simctl("uninstall", device, HostApp.identifier) }
