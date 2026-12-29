@@ -1,3 +1,4 @@
+import FixtureKit
 import Foundation
 import Testing
 @testable import SimulatorHost
@@ -22,8 +23,10 @@ private final class FakeXcrun {
                 list) cat list.json ;;
                 create) echo \(Self.device) ;;
             esac
-            """.utf8).write(to: URL(fileURLWithPath: path))
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path)
+            """.utf8).write(to: URL(fileURLWithPath: path + ".sh"))
+        // Another process makes the executable. If this one wrote it, a child started by a parallel test could
+        // still have it open, and Linux refuses to run a file that is open for writing.
+        try DeveloperTool.run("/usr/bin/install", ["-m", "700", path + ".sh", path])
     }
 
     deinit { try? FileManager.default.removeItem(at: directory) }
@@ -73,6 +76,18 @@ private struct Interrupted: Error {}
         default: #expect(names == ["list", "create", "bootstatus", "uninstall", "shutdown", "delete"])
         }
         for command in commands.dropFirst(2) { #expect(String(command[4]) == FakeXcrun.device) }
+    }
+
+    /// Removing the device set anyway would hide a simulator that may still be running.
+    @Test(arguments: [true, false]) func simulatorThatCannotBeDeletedIsReported(trialFails: Bool) throws {
+        let xcrun = try FakeXcrun(failing: "delete")
+        let error = #expect(throws: SimulatorError.self) {
+            try Simulator.with(xcrun: xcrun.path) { _ in if trialFails { throw Interrupted() } }
+        }
+        let set = String(try #require(try xcrun.commands().first)[2])
+        defer { try? FileManager.default.removeItem(atPath: set) }
+        #expect(error == .notDeleted(set: set, trialError: trialFails ? "Interrupted()" : nil))
+        #expect(FileManager.default.fileExists(atPath: set))
     }
 
     @Test func newestRuntimeTheSDKSupportsIsChosen() throws {

@@ -10,18 +10,29 @@ final class Simulator {
     private let xcrun: String
     private let device: String
 
-    /// Creates and boots the simulator, runs `trial`, then removes the simulator whatever happened.
+    /// Creates and boots the simulator, runs `trial`, then deletes the simulator whatever happened.
+    ///
+    /// If it cannot be deleted, this fails and keeps the device set, so that a person can delete it.
     static func with<Result>(xcrun: String = "/usr/bin/xcrun",
                              _ trial: (Simulator) throws -> Result) throws -> Result {
         let set = FileManager.default.temporaryDirectory.appendingPathComponent("Simulator-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: set, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
-        defer { try? FileManager.default.removeItem(at: set) }
+        var isDeleted = true
+        defer { if isDeleted { try? FileManager.default.removeItem(at: set) } }
         let simulator = try Simulator(in: set, xcrun: xcrun)
-        defer { simulator.delete() }
-        // This also waits until the simulator can install apps.
-        try simulator.simctl("bootstatus", simulator.device, "-b", timeout: 600)
-        return try trial(simulator)
+        let result = Swift.Result {
+            // This also waits until the simulator can install apps.
+            try simulator.simctl("bootstatus", simulator.device, "-b", timeout: 600)
+            return try trial(simulator)
+        }
+        do { try simulator.delete() } catch {
+            isDeleted = false
+            var trialError: String?
+            if case .failure(let error) = result { trialError = "\(error)" }
+            throw SimulatorError.notDeleted(set: set.path, trialError: trialError)
+        }
+        return try result.get()
     }
 
     private init(in set: URL, xcrun: String) throws {
@@ -107,10 +118,10 @@ final class Simulator {
         throw SimulatorError.appDidNotReport
     }
 
-    private func delete() {
+    private func delete() throws {
         // Shutting down fails if the simulator never booted, which is fine.
         _ = try? simctl("shutdown", device, timeout: 120)
-        _ = try? simctl("delete", device, timeout: 120)
+        try simctl("delete", device, timeout: 120)
     }
 
     @discardableResult
