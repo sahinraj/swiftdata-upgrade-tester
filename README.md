@@ -55,8 +55,23 @@ swift run ReleaseWriter verify <archive> <manifest digest> <tag> <commit>
 because `verify` needs them to detect a swapped or edited one. Archives can't be created inside
 a Git working tree. Capturing runs code from the tag, so use only a repository you trust.
 
-Use only the supplied synthetic demos. Custom adapters, simulator upgrade paths and larger test
-matrices are planned work. This preview uses a macOS Swift package with CloudKit disabled.
+## Updating an app in the iOS simulator
+
+`Examples/SimulatorHost` builds the example as two versions of one iOS app with the same bundle
+identifier. In a new simulator it installs the old version, stores synthetic data, installs the
+new version over it and launches that twice. Every record and link must survive. As a control, it
+then removes the old app before installing the new one, which must lose the data.
+
+```sh
+SIMULATOR_TESTS=1 swift test --filter InPlaceUpgradeTests
+```
+
+This needs an iOS runtime from Xcode and took 7 to 14 minutes on GitHub's Intel runner, so a plain
+`swift test` and `scripts/verify` skip it. The simulator lives in a temporary device set and is
+deleted afterwards. Your own simulators are not touched.
+
+Use only the supplied synthetic demos. Custom adapters and larger test matrices are planned work.
+This preview uses a macOS Swift package with CloudKit disabled.
 
 [Project website](https://sahinraj.github.io/swiftdata-upgrade-tester/) · [Engineering plan](docs/PLAN.md) · [Developer instructions](AGENTS.md) · [Security](SECURITY.md)
 

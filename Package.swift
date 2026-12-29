@@ -23,6 +23,11 @@ let package = Package(
                           exclude: ["ExpectedV1.json"]),
         .testTarget(name: "ReleaseWriterTests", dependencies: [
             "FixtureKit", "TrialRunner", "InvariantKit", "ThreeVersions", "ReleaseWriter"
+        ]),
+        .target(name: "SimulatorHost", dependencies: ["FixtureKit"], path: "Examples/SimulatorHost",
+                exclude: ["App"]),
+        .testTarget(name: "SimulatorHostTests", dependencies: [
+            "FixtureKit", "InvariantKit", "ThreeVersions", "SimulatorHost"
         ])
     ]
 )
