@@ -1,7 +1,7 @@
 # SwiftData Upgrade Tester
 
 A SwiftData store can open successfully after an upgrade and still lose a relationship.
-This development preview tests a small on-disk example with two schema versions.
+This development preview tests small on-disk examples with two and three schema versions.
 
 ## Run the first regression
 
@@ -18,8 +18,30 @@ One control deliberately removes a link **after migration** to prove the validat
 the error. Expect one "FAIL: note 42 lost its folder" line for that control. The clean copy
 must pass twice in separate processes. A successful overall run exits zero.
 
-Use only the supplied synthetic demo. Release-build capture, custom adapters, skipped
-versions, simulator upgrade paths and larger test matrices are planned work. This preview
+## The upgrade matrix
+
+`Examples/ThreeVersions` is one small app at three schema versions. V2 renames a field and
+V3 adds one and fills it in for existing notes. `MatrixTests` seals a store from each
+version, upgrades fresh copies, then compares every record and link with data written by hand.
+Each step runs in its own process.
+
+| Path | What it shows |
+| --- | --- |
+| V1 → V3 | A user who skipped V2 loses nothing. |
+| V2 → V3 | The usual upgrade works. |
+| V1 → V2 → V3 | The result matches the direct upgrade, also after edits in V2. |
+| V3 reopened | The backfill does not run twice. |
+| New V3 store | A clean install works without migrating. |
+| V1 → broken V2 | A forgotten rename is reported for each note it damaged. |
+
+A renamed field must keep `@Attribute(originalName:)` in every later version. When V3 left
+it out, even stores written by V2 failed to open on macOS 15.
+
+V1 and V2 are frozen. A test checks their digests, so change the app by adding a version.
+Run only the matrix with `swift test --filter MatrixTests`.
+
+Use only the supplied synthetic demos. Release-build capture, custom adapters, simulator
+upgrade paths and larger test matrices are planned work. This preview
 uses a macOS Swift package with CloudKit disabled.
 
 [Project website](https://sahinraj.github.io/swiftdata-upgrade-tester/) · [Engineering plan](docs/PLAN.md) · [Developer instructions](AGENTS.md) · [Security](SECURITY.md)
