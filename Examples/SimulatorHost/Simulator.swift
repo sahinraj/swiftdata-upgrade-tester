@@ -88,20 +88,19 @@ final class Simulator {
 
     /// The build number of the installed app.
     func installedBuild() throws -> String? {
-        let bundle = URL(fileURLWithPath: try simctl("get_app_container", device, HostApp.identifier, "app"))
-        let data = try Data(contentsOf: bundle.appendingPathComponent("Info.plist"))
-        let information = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
-        return information?["CFBundleVersion"] as? String
+        let list = try simctl("listapps", device)
+        guard let apps = try? PropertyListSerialization.propertyList(from: Data(list.utf8), format: nil)
+                as? [String: [String: Any]] else { throw SimulatorError.unexpectedOutput("listapps") }
+        return apps[HostApp.identifier]?["CFBundleVersion"] as? String
     }
 
     /// Launches the app for one operation, waits for its report, and terminates it.
     /// - Returns: The snapshot the app wrote.
     func launch(_ operation: String, timeout: TimeInterval = 60) throws -> Data {
         // A new name every time, so an earlier launch's report cannot be mistaken for this one's.
-        let name = UUID().uuidString
-        try simctl("launch", device, HostApp.identifier, operation, name, timeout: 180)
-        let container = URL(fileURLWithPath: try simctl("get_app_container", device, HostApp.identifier, "data"))
-        let report = container.appendingPathComponent("Documents/\(name)")
+        // An app in the simulator can write to the Mac's file system.
+        let report = set.appendingPathComponent("Report-\(UUID().uuidString)")
+        try simctl("launch", device, HostApp.identifier, operation, report.path, timeout: 180)
         let deadline = Date(timeIntervalSinceNow: timeout)
         while Date() < deadline {
             if let error = try? String(contentsOf: report.appendingPathExtension("error"), encoding: .utf8) {
