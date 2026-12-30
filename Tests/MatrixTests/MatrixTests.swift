@@ -205,7 +205,7 @@ private final class Capture: Sendable {
         #expect(report.cases.map { "\($0.id): \($0.outcome.rawValue)" } == ["broken: data-regression", "correct: passed"])
         #expect(report.outcome.exitCode == 1)
         for check in report.cases[0].attempts[0].checks {
-            #expect(check.findings.map { "\($0.code) \($0.entity).\($0.property ?? "") \($0.count)" }
+            #expect(check.findings.map { "\($0.code.rawValue) \($0.entity).\($0.property ?? "") \($0.count)" }
                     == ["field.changed Note.heading 3"])
         }
         #expect(!String(decoding: try report.data(), as: UTF8.self).contains("Caf"))

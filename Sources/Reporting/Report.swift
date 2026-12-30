@@ -70,10 +70,10 @@ public struct Report: Codable, Equatable, Sendable {
 
     /// Differences of one kind in one property. Which records they are in is left out.
     public struct Finding: Codable, Equatable, Sendable {
-        /// A `Difference.code`.
-        public let code: String
+        public let code: FindingCode
         /// Any name that is not a plain identifier is given as `redacted`, because it could hold data.
         public let entity: String
+        /// Present for differences in a field or relationship, and only for those.
         public let property: String?
         public let count: Int
     }
@@ -145,11 +145,14 @@ extension Report.Case {
         guard !plannedChecks.isEmpty, plannedChecks.allSatisfy(FixtureManifest.isIdentifier),
               Set(plannedChecks).count == plannedChecks.count else { throw ReportError.invalidField("plannedChecks") }
         for attempt in attempts {
-            let made = Set(attempt.checks.map(\.name))
-            guard made.isSubset(of: plannedChecks),
-                  made.count == plannedChecks.count || !attempt.failures.isEmpty else {
-                throw ReportError.malformedReport
+            let made = attempt.checks.map(\.name)
+            let isPossible = switch attempt.failures {
+            case []: made.count == plannedChecks.count
+            case [.missingCheck]: made.count < plannedChecks.count
+            // A trial that threw has no results.
+            default: made.isEmpty && !attempt.failures.contains(.missingCheck)
             }
+            guard isPossible, made.allSatisfy(plannedChecks.contains) else { throw ReportError.malformedReport }
         }
         self.id = id
         self.fixture = fixture
@@ -161,30 +164,38 @@ extension Report.Case {
 
 extension Report.Attempt {
     init(stage: Stage?, failures: [FailureCode], checks: [Report.Check]) throws {
-        let findings = checks.flatMap(\.findings)
-        guard Set(checks.map(\.name)).count == checks.count, findings.allSatisfy(\.isValid) else {
+        // Cleaning up can fail after something else did. Nothing else combines.
+        let combines = failures.dropLast().allSatisfy { [.fixtureChanged, .workspaceNotRemoved].contains($0) }
+        guard Set(checks.map(\.name)).count == checks.count, checks.allSatisfy(\.isValid), combines,
+              stage == nil || !failures.isEmpty && !failures.contains(.missingCheck) else {
             throw ReportError.malformedReport
         }
         self.stage = stage
         self.failures = failures
         self.checks = checks.sorted { $0.name < $1.name }
-        outcome = .worst(of: failures.map(\.outcome) + findings.map(\.outcome))
+        outcome = .worst(of: failures.map(\.outcome) + checks.flatMap(\.findings).map(\.code.outcome))
     }
 }
 
 extension Report.Check {
-    init(name: String, differences: [Difference]) {
+    init(name: String, differences: [Difference]) throws {
         self.name = name
-        findings = Dictionary(grouping: differences) { difference in
+        findings = try Dictionary(grouping: differences) { difference in
             [difference.code, Self.redacted(difference.record.entity)]
                 + (difference.property.map { [Self.redacted($0.text)] } ?? [])
-        }.sorted { $0.key.lexicographicallyPrecedes($1.key) }.map { key, group in
-            Report.Finding(code: key[0], entity: key[1], property: key.count > 2 ? key[2] : nil, count: group.count)
-        }
+        }.map { key, group in
+            guard let code = FindingCode(rawValue: key[0]) else { throw ReportError.malformedReport }
+            return Report.Finding(code: code, entity: key[1], property: key.count > 2 ? key[2] : nil, count: group.count)
+        }.sorted { $0.precedes($1) }
     }
 
     private static func redacted(_ name: String) -> String {
         Report.Finding.isPlain(name) ? name : "redacted"
+    }
+
+    /// Strictly ascending, so equal findings have to be counted together.
+    var isValid: Bool {
+        findings.allSatisfy(\.isValid) && zip(findings, findings.dropFirst()).allSatisfy { $0.precedes($1) }
     }
 }
 
@@ -197,11 +208,13 @@ extension Report.Finding {
     }
 
     var isValid: Bool {
-        FixtureManifest.isIdentifier(code) && Self.isPlain(entity) && property.map(Self.isPlain) != false && count > 0
+        (property != nil) == code.isInProperty && Self.isPlain(entity) && property.map(Self.isPlain) != false && count > 0
     }
 
-    /// A record that is repeated in the expected data is a mistake in the test, not in the app.
-    var outcome: Outcome { code == "record.duplicate-expected" ? .invalidInput : .dataRegression }
+    func precedes(_ other: Self) -> Bool {
+        [code.rawValue, entity, property ?? ""]
+            .lexicographicallyPrecedes([other.code.rawValue, other.entity, other.property ?? ""])
+    }
 }
 
 private extension Difference {

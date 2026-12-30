@@ -48,7 +48,7 @@ public struct RunRecorder: Sendable {
             }
             attempt = try Report.Attempt(
                 stage: nil, failures: checks.count < planned.checks.count ? [.missingCheck] : [],
-                checks: checks.map { Report.Check(name: $0.key, differences: $0.value) })
+                checks: checks.map { try Report.Check(name: $0.key, differences: $0.value) })
         case .failure(let error):
             attempt = try Report.Attempt(stage: .failed(in: error), failures: FailureCode.codes(for: error), checks: [])
         }

@@ -150,8 +150,8 @@ private struct AppError: Error { let path = "/Users/someone/Notes.store" }
         try recorder.record("fails", .failure(AppError()))
         let report = try recorder.report()
         #expect(report.cases[0].attempts[0].checks[0].findings == [
-            Report.Finding(code: "field.changed", entity: "Note", property: "title", count: 1),
-            Report.Finding(code: "record.missing", entity: "redacted", property: nil, count: 1)
+            Report.Finding(code: .fieldChanged, entity: "Note", property: "title", count: 1),
+            Report.Finding(code: .recordMissing, entity: "redacted", property: nil, count: 1)
         ])
         for text in [String(decoding: try report.data(), as: UTF8.self), report.summary] {
             for hidden in ["Secret", "First", "someone", "42", "key-7", "AppError"] {
@@ -164,8 +164,8 @@ private struct AppError: Error { let path = "/Users/someone/Notes.store" }
         let keys = [42, 43, 44]
         let lost = Snapshot.compare(expected: Snapshot(keys.map { note($0, "First") }),
                                     observed: Snapshot(keys.map { note($0, "") }))
-        #expect(Report.Check(name: "migrated", differences: lost).findings == [
-            Report.Finding(code: "field.changed", entity: "Note", property: "title", count: 3)
+        #expect(try Report.Check(name: "migrated", differences: lost).findings == [
+            Report.Finding(code: .fieldChanged, entity: "Note", property: "title", count: 3)
         ])
     }
 
@@ -217,6 +217,106 @@ private struct AppError: Error { let path = "/Users/someone/Notes.store" }
         let altered = text.replacingOccurrences(of: original, with: replacement)
         try #require(altered != text)
         #expect(throws: ReportError.malformedReport) { try Report(reading: Data(altered.utf8)) }
+    }
+
+    /// Every code of format 1, written out so that changing one is noticed.
+    private static let recordCodes = ["record.missing", "record.extra", "record.duplicate", "record.duplicate-expected"]
+    private static let propertyCodes = [
+        "field.missing", "field.unexpected", "field.became-null", "field.became-non-null", "field.changed",
+        "relationship.missing", "relationship.unexpected", "relationship.different-shape", "relationship.lost-target",
+        "relationship.extra-target", "relationship.wrong-target", "relationship.reordered"
+    ]
+
+    /// A report in canonical form with one finding, whose outcomes are right unless the finding is refused.
+    private func report(finding: String, outcome: Outcome = .dataRegression) -> Data {
+        report(attempt: #"{"checks":[{"findings":[\#(finding)],"name":"migrated"}],"failures":[],"#
+            + #""outcome":"\#(outcome.rawValue)"}"#, outcome: outcome)
+    }
+
+    private func report(attempt: String, outcome: Outcome, planned: String = #""migrated""#) -> Data {
+        let fixture = #"{"digest":"\#(fixture.digest)","id":"\#(fixture.id)"}"#
+        return Data((#"{"candidate":"\#(commit)","cases":[{"attempts":[\#(attempt)],"fixture":\#(fixture),"id":"a","#
+            + #""outcome":"\#(outcome.rawValue)","plannedChecks":[\#(planned)]}],"environment":{"architecture":"x86_64","#
+            + #""os":"macOS 15.5","xcode":"Xcode 16.4"},"format":1,"outcome":"\#(outcome.rawValue)"}"#).utf8)
+    }
+
+    @Test(arguments: recordCodes + propertyCodes) func everyCodeOfTheFormatCanBeRead(code: String) throws {
+        let property = Self.propertyCodes.contains(code) ? #","property":"title""# : ""
+        let data = report(finding: #"{"code":"\#(code)","count":2,"entity":"Note"\#(property)}"#,
+                          outcome: code == "record.duplicate-expected" ? .invalidInput : .dataRegression)
+        #expect(try Report(reading: data).data() == data)
+    }
+
+    /// One difference of every kind InvariantKit has, so that none is missing from the format.
+    @Test func everyKindOfDifferenceCanBeReported() throws {
+        func record(_ fields: [PropertyName: FieldValue] = [:], _ links: [PropertyName: Relationship] = [:],
+                    key: Int = 1) -> LogicalRecord {
+            LogicalRecord(RecordID("Note", key), fields: fields, relationships: links)
+        }
+        let a = RecordID("Tag", 1), b = RecordID("Tag", 2)
+        let expected = Snapshot([
+            record(["a": .null, "c": .null, "d": .integer(1), "e": .integer(1)],
+                   ["f": .one(a), "h": .one(a), "i": .unordered([a]), "j": .unordered([]), "k": .one(a),
+                    "l": .ordered([a, b])]),
+            record(key: 2), record(key: 4), record(key: 5), record(key: 5)
+        ])
+        let observed = Snapshot([
+            record(["b": .null, "c": .integer(1), "d": .null, "e": .integer(2)],
+                   ["g": .one(a), "h": .unordered([a]), "i": .unordered([]), "j": .unordered([a]), "k": .one(b),
+                    "l": .ordered([b, a])]),
+            record(key: 3), record(key: 4), record(key: 4), record(key: 5)
+        ])
+        var recorder = try recorder()
+        try recorder.record("upgrade", .success(["migrated": Snapshot.compare(expected: expected, observed: observed)]))
+        let report = try recorder.report()
+        #expect(report.cases[0].attempts[0].checks[0].findings.map(\.code.rawValue)
+                == (Self.recordCodes + Self.propertyCodes).sorted())
+        #expect(FindingCode.allCases.map(\.rawValue) == Self.recordCodes + Self.propertyCodes)
+        #expect(try Report(reading: report.data()) == report)
+    }
+
+    @Test(arguments: ["field.future", "record.duplicate-expectedd", "future", "Field.changed"])
+    func unknownCodeIsRefused(code: String) {
+        for property in ["", #","property":"title""#] {
+            let data = report(finding: #"{"code":"\#(code)","count":1,"entity":"Note"\#(property)}"#)
+            #expect(throws: ReportError.malformedReport) { try Report(reading: data) }
+        }
+    }
+
+    @Test(arguments: propertyCodes) func findingInAPropertyMustNameIt(code: String) {
+        let data = report(finding: #"{"code":"\#(code)","count":1,"entity":"Note"}"#)
+        #expect(throws: ReportError.malformedReport) { try Report(reading: data) }
+    }
+
+    @Test(arguments: recordCodes) func findingAboutARecordCannotNameAProperty(code: String) {
+        let data = report(finding: #"{"code":"\#(code)","count":1,"entity":"Note","property":"title"}"#,
+                          outcome: code == "record.duplicate-expected" ? .invalidInput : .dataRegression)
+        #expect(throws: ReportError.malformedReport) { try Report(reading: data) }
+    }
+
+    /// The recorder counts equal findings together and sorts them, so there is one way to write each result.
+    @Test(arguments: [["field.changed", "field.changed"], ["field.missing", "field.changed"]])
+    func repeatedOrUnsortedFindingsAreRefused(codes: [String]) {
+        let findings = codes.map { #"{"code":"\#($0)","count":1,"entity":"Note","property":"title"}"# }
+        #expect(throws: ReportError.malformedReport) {
+            try Report(reading: report(finding: findings.joined(separator: ",")))
+        }
+    }
+
+    /// Failures, stages and checks that no trial could have produced together.
+    @Test(arguments: [
+        (#"{"checks":[],"failures":["run.missing-check"],"outcome":"incomplete","stage":"open"}"#, Outcome.incomplete),
+        (#"{"checks":[{"findings":[],"name":"migrated"}],"failures":["run.missing-check"],"outcome":"incomplete"}"#,
+         .incomplete),
+        (#"{"checks":[{"findings":[],"name":"migrated"}],"failures":["trial.child-crashed"],"outcome":"crash"}"#, .crash),
+        (#"{"checks":[{"findings":[],"name":"migrated"}],"failures":[],"outcome":"passed","stage":"open"}"#, .passed),
+        (#"{"checks":[],"failures":["trial.child-crashed","trial.child-failed"],"outcome":"migration-failure"}"#,
+         .migrationFailure)
+    ])
+    func impossibleAttemptIsRefused(attempt: String, outcome: Outcome) {
+        #expect(throws: ReportError.malformedReport) {
+            try Report(reading: report(attempt: attempt, outcome: outcome))
+        }
     }
 
     /// Someone could empty a failed run's list of cases and call it a pass.

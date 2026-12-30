@@ -43,10 +43,19 @@ The first outcome in this table that applies to any trial is the outcome of the 
 | `attempts[].stage` | `open`, `migrate`, `save`, `reopen` or `compare`, if the trial failed and the caller named its steps with `Stage`. Otherwise left out. |
 | `attempts[].failures` | Codes for what ended the trial. If cleaning up failed as well, that comes first. |
 | `attempts[].checks` | The checks that were made, sorted by `name`, each with its `findings`. |
-| `findings[]` | `code`, `entity`, `property` if there is one, and the `count` of differences like it. |
+| `findings[]` | `code`, `entity`, `property` and the `count` of differences like it, sorted in that order. |
 
-Failure codes are the raw values of `FailureCode`. Finding codes are those of `Difference.code` in
-InvariantKit.
+Failure codes are the raw values of
+[`FailureCode`](../Sources/Reporting/FailureCode.swift). These are all the finding codes:
+
+| Finding codes | `property` |
+| --- | --- |
+| `record.missing`, `record.extra`, `record.duplicate`, `record.duplicate-expected` | Never present |
+| `field.missing`, `field.unexpected`, `field.became-null`, `field.became-non-null`, `field.changed` | Always present |
+| `relationship.missing`, `relationship.unexpected`, `relationship.different-shape`, `relationship.lost-target`, `relationship.extra-target`, `relationship.wrong-target`, `relationship.reordered` | Always present |
+
+`record.duplicate-expected` means that the expected data repeats a record, so its outcome is
+`invalid-input`. All others are a `data-regression`.
 
 ## What is left out
 
@@ -59,7 +68,8 @@ Times and durations are left out too, because they would make every report diffe
 ## Reading a report
 
 `Report(reading:)` works out every outcome again. It refuses a report whose outcomes do not follow from its
-content, whose bytes are not in the one canonical form, or whose `format` it does not know. This finds
+content, that uses a code not listed here, that no trial could have produced, whose bytes are not in the one
+canonical form, or whose `format` it does not know. This finds
 mistakes and careless edits, not forgery. Someone can still write a consistent report about a run that
 never happened, so get reports from a machine you trust.
 

@@ -20,7 +20,7 @@ private extension Report.Case {
             let findings = attempt.checks.flatMap { check in
                 check.findings.map { finding in
                     let name = finding.entity + (finding.property.map { ".\($0)" } ?? "")
-                    return "\(check.name): \(finding.code) \(name) ×\(finding.count)"
+                    return "\(check.name): \(finding.code.rawValue) \(name) ×\(finding.count)"
                 }
             }
             let all = failures + findings
