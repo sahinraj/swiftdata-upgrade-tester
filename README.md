@@ -70,6 +70,19 @@ This needs an iOS runtime from Xcode and took 7 to 14 minutes on GitHub's Intel 
 `swift test` and `scripts/verify` skip it. The simulator lives in a temporary device set and is
 deleted afterwards. Your own simulators are not touched.
 
+## Reports
+
+`Reporting` writes how each trial of a run ended to one JSON file, and gives the exit code for a
+command line tool. It keeps crashes, timeouts, unusable input and lost data apart. A run with no
+cases, or with one that never ran, cannot pass. The file holds no paths, record keys or values, and
+the same results always give the same bytes. [The format is documented](docs/report-format.md).
+
+`Examples/ReportConsumer` is a separate package that uses only the public API:
+
+```sh
+swift run --package-path Examples/ReportConsumer ReportConsumer <new report file>
+```
+
 Use only the supplied synthetic demos. Custom adapters and larger test matrices are planned work.
 This preview uses a macOS Swift package with CloudKit disabled.
 

@@ -163,20 +163,20 @@ public struct FixtureManifest: Codable, Equatable, Sendable {
     }
 
     /// Lowercase ASCII letters, digits, dots and hyphens, starting with a letter or digit.
-    private static func isIdentifier(_ value: String) -> Bool {
+    package static func isIdentifier(_ value: String) -> Bool {
         guard (1...128).contains(value.utf8.count), let first = value.utf8.first else { return false }
         func isAlphanumeric(_ byte: UInt8) -> Bool { (97...122).contains(byte) || (48...57).contains(byte) }
         return isAlphanumeric(first) && value.utf8.allSatisfy { isAlphanumeric($0) || $0 == 45 || $0 == 46 }
     }
 
     /// Printable ASCII. Angle brackets are refused so an unfilled `<placeholder>` cannot be sealed.
-    private static func isProvenance(_ value: String) -> Bool {
+    package static func isProvenance(_ value: String) -> Bool {
         (1...128).contains(value.utf8.count)
             && value.utf8.contains { $0 != 32 }
             && value.utf8.allSatisfy { (32...126).contains($0) && $0 != 60 && $0 != 62 }
     }
 
-    static func isHex(_ value: String, count: Int) -> Bool {
+    package static func isHex(_ value: String, count: Int) -> Bool {
         value.utf8.count == count
             && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }

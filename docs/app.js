@@ -359,6 +359,14 @@
     ],
     rename: [
       ['case nameInUse(RecordID, PropertyName)', 'The rename would overwrite another property and hide its loss.']
+    ],
+    report: [
+      ['case invalidField(String)', 'A name, commit, digest or environment value is not allowed in a report. Names the field only.'],
+      ['case unknownCase(String)', 'A result was recorded for a case that was not planned.'],
+      ['case unplannedCheck(String)', 'A result holds a check that its case did not plan.'],
+      ['case unsupportedFormat(Int)', 'The report has a format number this version does not know.'],
+      ['case malformedReport', 'The bytes are not canonical, or the outcomes do not follow from the content.'],
+      ['case reportExists', 'A file is already at the destination. It is never replaced.']
     ]
   };
 

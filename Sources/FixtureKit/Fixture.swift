@@ -19,14 +19,8 @@ public struct SealedFixture: Sendable {
         let parent = destination.deletingLastPathComponent().resolvingSymlinksInPath()
         guard !Self.contains(directory, parent) else { throw FixtureError.manifestInsideFixture }
 
-        let temporary = parent.appendingPathComponent(".manifest-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        try data.write(to: temporary, options: .withoutOverwriting)
-        // link(2) fails if the destination exists, unlike rename(2), which would replace it.
-        let target = parent.appendingPathComponent(destination.lastPathComponent)
-        guard link(temporary.path, target.path) == 0 else {
-            if errno == EEXIST { throw FixtureError.manifestExists }
-            throw CocoaError(.fileWriteUnknown)
+        guard try data.publish(to: parent.appendingPathComponent(destination.lastPathComponent)) else {
+            throw FixtureError.manifestExists
         }
     }
 

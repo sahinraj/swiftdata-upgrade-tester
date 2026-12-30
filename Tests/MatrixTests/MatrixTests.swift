@@ -4,6 +4,7 @@ import Foundation
 import Testing
 import FixtureKit
 import InvariantKit
+import Reporting
 import TrialRunner
 @testable import ThreeVersions
 
@@ -68,6 +69,8 @@ private final class Capture: Sendable {
     private let root: URL
     private let probe: URL
     private let runner: TrialRunner
+    /// How a report names the sealed store.
+    let fixture: Report.Fixture
 
     /// Also checks that the writer itself could read back exactly what the test expects.
     init(version: Int, expecting expected: Snapshot) throws {
@@ -94,6 +97,7 @@ private final class Capture: Sendable {
                           build: "test", xcode: "test", os: "test"),
             dataset: .init(id: "small", revision: 1, seed: 0), store: "Notes.store",
             expectedSnapshotDigest: digest.map { String(format: "%02x", $0) }.joined()))
+        self.fixture = Report.Fixture(id: sealed.manifest.fixtureID, digest: sealed.digest)
         runner = TrialRunner(fixture: fixture, manifest: sealed.data, trustedDigest: sealed.digest,
                              workspaceRoot: workspaces)
     }
@@ -173,6 +177,39 @@ private final class Capture: Sendable {
         let seen = try await Capture(version: 1, expecting: expectedV1).run("open broken", "open broken")
         let damage = [42, 43, 45].map { "field.changed: Note \($0).heading" }
         #expect(try seen.map { try lines(expectedV2(), $0) } == [damage, damage])
+    }
+
+    /// The report has to name the defect without giving away the titles it lost, and has to be the same
+    /// when the same store is tested again.
+    @Test func reportOfRealUpgradesNamesTheDefectAndCanBeReproduced() async throws {
+        let capture = try Capture(version: 1, expecting: expectedV1)
+        let v2 = try expectedV2()
+        func run() async throws -> Report {
+            var recorder = try RunRecorder(
+                candidate: String(repeating: "0", count: 40),
+                environment: Report.Environment(architecture: "test", os: "test", xcode: "test"),
+                cases: ["correct", "broken"].map {
+                    PlannedCase($0, fixture: capture.fixture, checks: ["migrated", "reopened"])
+                })
+            for (name, step) in [("correct", "open 2"), ("broken", "open broken")] {
+                try recorder.record(name, await RunRecorder.result {
+                    let seen = try await Stage.migrate.run { try await capture.run(step, step) }
+                    return ["migrated": Snapshot.compare(expected: v2, observed: seen[0]),
+                            "reopened": Snapshot.compare(expected: v2, observed: seen[1])]
+                })
+            }
+            return try recorder.report()
+        }
+
+        let report = try await run()
+        #expect(report.cases.map { "\($0.id): \($0.outcome.rawValue)" } == ["broken: data-regression", "correct: passed"])
+        #expect(report.outcome.exitCode == 1)
+        for check in report.cases[0].attempts[0].checks {
+            #expect(check.findings.map { "\($0.code.rawValue) \($0.entity).\($0.property ?? "") \($0.count)" }
+                    == ["field.changed Note.heading 3"])
+        }
+        #expect(!String(decoding: try report.data(), as: UTF8.self).contains("Caf"))
+        #expect(try await run().data() == report.data())
     }
 
     /// A released schema describes stores that already exist, so changing one makes every test above
