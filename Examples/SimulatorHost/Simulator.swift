@@ -95,8 +95,10 @@ final class Simulator {
     }
 
     /// Launches the app for one operation, waits for its report, and terminates it.
+    ///
+    /// A report usually takes a few seconds on GitHub's Intel runner, but once took 25, and once 60 were not enough.
     /// - Returns: The snapshot the app wrote.
-    func launch(_ operation: String, timeout: TimeInterval = 60) throws -> Data {
+    func launch(_ operation: String, timeout: TimeInterval = 300) throws -> Data {
         // A new name every time, so an earlier launch's report cannot be mistaken for this one's.
         // An app in the simulator can write to the Mac's file system.
         let report = set.appendingPathComponent("Report-\(UUID().uuidString)")
@@ -114,7 +116,8 @@ final class Simulator {
             }
             usleep(100_000)
         }
-        throw SimulatorError.appDidNotReport
+        let terminated = (try? simctl("terminate", device, HostApp.identifier)) != nil
+        throw SimulatorError.appDidNotReport(terminated: terminated)
     }
 
     private func delete() throws {
