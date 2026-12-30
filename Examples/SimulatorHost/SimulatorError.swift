@@ -5,8 +5,8 @@ enum SimulatorError: Error, Equatable {
     case unexpectedOutput(String)
     /// The app launched and reported this error.
     case appFailed(String)
-    /// The app launched but reported nothing in time.
-    case appDidNotReport
+    /// The app launched but reported nothing in time. It could be terminated only if it was still running.
+    case appDidNotReport(terminated: Bool)
     /// The simulator could not be deleted and may still be running. Its device set was kept at this path.
     case notDeleted(set: String, trialError: String?)
 }

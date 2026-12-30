@@ -90,6 +90,15 @@ private struct Interrupted: Error {}
         #expect(FileManager.default.fileExists(atPath: set))
     }
 
+    /// Only an app that was still running can be terminated, so this tells a slow app from one that stopped.
+    @Test(arguments: [true, false]) func missingReportSaysWhetherTheAppWasStillRunning(isRunning: Bool) throws {
+        let xcrun = try FakeXcrun(failing: isRunning ? "none" : "terminate")
+        #expect(throws: SimulatorError.appDidNotReport(terminated: isRunning)) {
+            try Simulator.with(xcrun: xcrun.path) { try $0.launch("open", timeout: 0.2) }
+        }
+        #expect(try xcrun.commands().map { String($0[3]) }.contains("terminate"))
+    }
+
     @Test func newestRuntimeTheSDKSupportsIsChosen() throws {
         let list = try runtimes([
             ("iOS-18-10", "18.10", true), ("iOS-18-2", "18.2", true), ("iOS-18-11", "18.11", false),
