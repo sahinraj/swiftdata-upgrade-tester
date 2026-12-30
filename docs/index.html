@@ -123,8 +123,8 @@
           <div class="prop-label">Cold-reopen checks executed in separate processes on the clean trial copy</div>
         </div>
         <div>
-          <div class="prop-val">136</div>
-          <div class="prop-label">Swift Testing declarations across <code>FixtureKitTests</code> (49), <code>TrialRunnerTests</code> (26), <code>InvariantKitTests</code> (32), <code>MatrixTests</code> (8), <code>ReleaseWriterTests</code> (16) &amp; <code>SimulatorHostTests</code> (5)</div>
+          <div class="prop-val">161</div>
+          <div class="prop-label">Swift Testing declarations across <code>FixtureKitTests</code> (49), <code>TrialRunnerTests</code> (26), <code>InvariantKitTests</code> (32), <code>ReportingTests</code> (24), <code>MatrixTests</code> (9), <code>ReleaseWriterTests</code> (16) &amp; <code>SimulatorHostTests</code> (5)</div>
         </div>
         <div>
           <div class="prop-val">0</div>
@@ -291,10 +291,10 @@
     <section id="fixturekit" class="section" data-reveal>
       <div class="container">
         <div class="section-header">
-          <p class="eyebrow">FixtureKit, TrialRunner &amp; InvariantKit Libraries</p>
+          <p class="eyebrow">FixtureKit, TrialRunner, InvariantKit &amp; Reporting Libraries</p>
           <h2>Hardened capture and trials on verified copies in Swift 6.</h2>
           <p>
-            Exported as <code>FixtureKit</code>, <code>TrialRunner</code> and <code>InvariantKit</code> in
+            Exported as <code>FixtureKit</code>, <code>TrialRunner</code>, <code>InvariantKit</code> and <code>Reporting</code> in
             <code>Package.swift</code>.
             Every walk refuses unsafe paths, links, special files, and oversized trees before reading
             a byte. <code>TrialRunner</code> hands trusted migration code a verified copy, then tries to
@@ -393,16 +393,38 @@
             </p>
             <div class="api-meta">Sources/InvariantKit/Snapshot.swift · exact UTF-8 names</div>
           </div>
+          <div class="api-card">
+            <span class="api-sig">RunRecorder.record(_:_:)</span>
+            <h3>Runs that cannot pass by omission</h3>
+            <p>
+              Every case and check is named before the run. One that never ran makes the report
+              <code>incomplete</code>, and so does a run without cases. Crashes, timeouts, unusable input
+              and lost data stay separate outcomes, and a retry never erases an earlier attempt.
+            </p>
+            <div class="api-meta">Sources/Reporting/RunRecorder.swift · Outcome.swift</div>
+          </div>
+          <div class="api-card">
+            <span class="api-sig">Report.write(to:)</span>
+            <h3>Versioned, redacted JSON</h3>
+            <p>
+              Leaves out paths, record keys, and values, and gives the same bytes for the same results.
+              Published in one step, and never over an existing file. <code>Report(reading:)</code> works
+              out every outcome again and refuses a report that contradicts itself. See the
+              <a class="text-link" href="https://github.com/sahinraj/swiftdata-upgrade-tester/blob/main/docs/report-format.md" target="_blank" rel="noopener noreferrer">report format</a>.
+            </p>
+            <div class="api-meta">Sources/Reporting/Report.swift · format 1</div>
+          </div>
         </div>
 
         <div class="error-catalog">
-          <div class="error-tabs" role="tablist" aria-label="FixtureError, TrialError and RenameError categories">
+          <div class="error-tabs" role="tablist" aria-label="FixtureError, TrialError, RenameError and ReportError categories">
             <button class="error-tab" type="button" role="tab" data-errcat="writer" aria-selected="true">Writer (7)</button>
             <button class="error-tab" type="button" role="tab" data-errcat="manifest" aria-selected="false">Manifest (6)</button>
             <button class="error-tab" type="button" role="tab" data-errcat="directory" aria-selected="false">Directory (7)</button>
             <button class="error-tab" type="button" role="tab" data-errcat="diff" aria-selected="false">InventoryDifference (3)</button>
             <button class="error-tab" type="button" role="tab" data-errcat="trial" aria-selected="false">TrialError (11)</button>
             <button class="error-tab" type="button" role="tab" data-errcat="rename" aria-selected="false">RenameError (1)</button>
+            <button class="error-tab" type="button" role="tab" data-errcat="report" aria-selected="false">ReportError (6)</button>
           </div>
           <div class="error-list" id="error-list"></div>
         </div>
@@ -437,7 +459,7 @@
             <div class="cmd-head">
               <div>
                 <h3>Swift Testing suites</h3>
-                <span>136 tests: FixtureKitTests (49), TrialRunnerTests (26), InvariantKitTests (32), MatrixTests (8), ReleaseWriterTests (16) &amp; SimulatorHostTests (5)</span>
+                <span>161 tests: FixtureKitTests (49), TrialRunnerTests (26), InvariantKitTests (32), ReportingTests (24), MatrixTests (9), ReleaseWriterTests (16) &amp; SimulatorHostTests (5)</span>
               </div>
               <button class="copy-btn" type="button" data-copy="cmd-test">Copy</button>
             </div>
@@ -460,7 +482,7 @@
             <div class="cmd-head">
               <div>
                 <h3>Add as a Swift package dependency</h3>
-                <span>Exports FixtureKit, TrialRunner and InvariantKit library products</span>
+                <span>Exports FixtureKit, TrialRunner, InvariantKit and Reporting library products</span>
               </div>
               <button class="copy-btn" type="button" data-copy="cmd-spm">Copy</button>
             </div>
@@ -533,7 +555,7 @@
               </tr>
               <tr>
                 <td>1.0 Release</td>
-                <td><span class="pill warn">Planned</span></td>
+                <td><span class="pill warn">Reporting done, rest planned</span></td>
                 <td>Independent integration, immutable report schema, compatibility table, recovery drill, and documented limitations.</td>
               </tr>
             </tbody>
